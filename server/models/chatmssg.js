@@ -65,6 +65,24 @@ const chatMessageSchema = new mongoose.Schema(
     readAt: {
       type: Date,
     },
+    // Time-Capsule / Scheduled Message fields (delivered later by BullMQ)
+    isScheduled: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    isTimeCapsule: {
+      type: Boolean,
+      default: false,
+    },
+    scheduledFor: {
+      type: Date,
+      default: null,
+    },
+    deliveredAt: {
+      type: Date,
+      default: null,
+    },
     replyTo: {
       messageId: {
         type: mongoose.Schema.Types.ObjectId,

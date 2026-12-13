@@ -134,5 +134,35 @@ export const waitForPubSubReady = (timeoutMs = 5000) => {
   ]);
 };
 
+/**
+ * Creates a dedicated ioredis connection for BullMQ Queue & Worker.
+ * BullMQ strictly requires `maxRetriesPerRequest: null` and recommends
+ * `enableReadyCheck: false` on worker connections so blocking commands work reliably.
+ */
+export const createBullMQConnection = () => {
+  if (!REDIS_URL) return null;
+  const usesTls = REDIS_URL.startsWith("rediss://");
+
+  const conn = new Redis(REDIS_URL, {
+    maxRetriesPerRequest: null, // Strictly required by BullMQ
+    enableReadyCheck: false,
+    connectTimeout: 10000,
+    retryStrategy(times) {
+      if (times > 10) return 15000;
+      return Math.min(times * 250, 3000);
+    },
+    ...(usesTls ? { tls: { rejectUnauthorized: false } } : {}),
+  });
+
+  conn.on("error", (err) => {
+    console.warn("⚠️ BullMQ Redis connection error:", err.message);
+    if (err.message?.includes("WRONGPASS")) {
+      conn.disconnect(false);
+    }
+  });
+
+  return conn;
+};
+
 export { redis, pubClient, subClient };
 export default redis;

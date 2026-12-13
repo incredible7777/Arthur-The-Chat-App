@@ -22,6 +22,7 @@ import {
   setTypingState,
   clearTypingState,
 } from "./services/redisService.js";
+import { initArthurQueue } from "./queues/arthurQueue.js";
 
 // Load environment variables
 dotenv.config();
@@ -97,6 +98,9 @@ const emitToUser = async (targetUserId, eventName, payload) => {
     io.to(sockId).emit(eventName, payload);
   });
 };
+
+// Start BullMQ background worker for Time-Capsules & 24h Guest Auto-Cleanup
+initArthurQueue({ emitToUser });
 
 // Main socket connection event
 io.on("connection", async (socket) => {

@@ -6,6 +6,7 @@ import Otp from "../models/otp.js";
 import { sendOtpEmail } from "../services/mailservice.js";
 import { redis, isRedisReady } from "../config/redis.js";
 import { REDIS_KEYS, REDIS_TTLS } from "../services/redisService.js";
+import { enqueueGuestCleanup } from "../queues/arthurQueue.js";
 
 /**
  * 1. REQUEST OTP
@@ -212,6 +213,16 @@ export const guestLogin = async (req, res) => {
     });
 
     console.log(`👤 [GUEST MODE LOGIN] New guest user created: ${user.username}`);
+
+    // Schedule automatic BullMQ cleanup of this temporary guest & their messages in 24h
+    try {
+      const queued = await enqueueGuestCleanup({ userId: user._id });
+      if (queued) {
+        console.log(`🧹 [BULLMQ] Scheduled 24h auto-cleanup for ${user.username}`);
+      }
+    } catch (queueErr) {
+      console.warn("⚠️ Guest cleanup scheduling warning:", queueErr.message);
+    }
 
     const token = jwt.sign(
       { userId: user._id, email: user.email, isAdmin: false },

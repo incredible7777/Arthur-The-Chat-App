@@ -18,10 +18,18 @@ import {
   ChevronUp,
   Bot,
   CornerUpLeft,
+  Clock,
 } from "lucide-react";
 import { getSocket } from "../../services/socketservice";
 
 const QUICK_EMOJIS = ["❤️", "👍", "😂", "🔥", "😮"];
+
+const toLocalDateTimeInput = (date) => {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+};
 
 const formatBytes = (bytes) => {
   if (!bytes || bytes === 0) return "0 Bytes";
@@ -36,8 +44,11 @@ const ChatArea = ({
   activeChat,
   activeRoom,
   messages,
+  scheduledMessages = [],
   isTyping,
   onSendMessage,
+  onScheduleMessage,
+  onCancelScheduledMessage,
   onUnsendMessage,
   onTogglePinMessage,
   onToggleReaction,
@@ -55,6 +66,12 @@ const ChatArea = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
   const [showPinnedDropdown, setShowPinnedDropdown] = useState(false);
+  const [showScheduledDropdown, setShowScheduledDropdown] = useState(false);
+  const [showSchedulePicker, setShowSchedulePicker] = useState(false);
+  const [scheduledDateTime, setScheduledDateTime] = useState("");
+  const [exactScheduledIso, setExactScheduledIso] = useState(null);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [activeMobileActionMsgId, setActiveMobileActionMsgId] = useState(null);
   const messagesEndRef = useRef(null);
@@ -71,6 +88,13 @@ const ChatArea = ({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isTyping]);
+
+  // Reset scheduler popovers when switching chat rooms
+  useEffect(() => {
+    setShowSchedulePicker(false);
+    setShowScheduledDropdown(false);
+    setScheduleError("");
+  }, [activeRoom?._id]);
 
   // Smooth scroll & trace directly to target pinned message
   const scrollToMessage = (msgId) => {
@@ -156,6 +180,58 @@ const ChatArea = ({
         chatRoomId: activeRoom._id,
         receiverId: activeChat._id,
       });
+    }
+  };
+
+  // Open/toggle Time-Capsule scheduler popover
+  const handleToggleSchedulePicker = () => {
+    setScheduleError("");
+    if (!showSchedulePicker && !scheduledDateTime) {
+      const defaultDate = new Date(Date.now() + 15 * 60 * 1000);
+      setScheduledDateTime(toLocalDateTimeInput(defaultDate));
+      setExactScheduledIso(null);
+    }
+    setShowSchedulePicker((prev) => !prev);
+  };
+
+  // Apply quick preset time for Time-Capsule
+  const applySchedulePreset = (targetDate) => {
+    setScheduleError("");
+    setScheduledDateTime(toLocalDateTimeInput(targetDate));
+    setExactScheduledIso(targetDate.toISOString());
+  };
+
+  // Submit Time-Capsule to BullMQ delayed queue
+  const handleScheduleSubmit = async () => {
+    if (!onScheduleMessage) return;
+    if (!text.trim() && !selectedImage && !selectedFile) {
+      setScheduleError("Write a message or attach a file first.");
+      return;
+    }
+
+    const targetIso =
+      exactScheduledIso || (scheduledDateTime ? new Date(scheduledDateTime).toISOString() : null);
+
+    if (!targetIso) {
+      setScheduleError("Please choose an unlock date & time.");
+      return;
+    }
+
+    try {
+      setScheduleLoading(true);
+      setScheduleError("");
+      await onScheduleMessage(text.trim(), selectedImage, selectedFile, replyingTo, targetIso);
+      setText("");
+      setSelectedImage(null);
+      setSelectedFile(null);
+      setReplyingTo(null);
+      setShowSchedulePicker(false);
+      setExactScheduledIso(null);
+      setShowScheduledDropdown(true);
+    } catch (err) {
+      setScheduleError(err.response?.data?.message || "Failed to schedule Time-Capsule.");
+    } finally {
+      setScheduleLoading(false);
     }
   };
 
@@ -387,6 +463,76 @@ const ChatArea = ({
         </div>
       )}
 
+      {/* ----------------- PENDING TIME-CAPSULES BANNER ----------------- */}
+      {scheduledMessages.length > 0 && (
+        <div className="bg-[#13192B] border-b border-indigo-500/25 flex-shrink-0">
+          <div className="px-4 sm:px-6 py-2 flex items-center justify-between text-xs">
+            <div
+              onClick={() => setShowScheduledDropdown(!showScheduledDropdown)}
+              className="flex items-center gap-2 text-indigo-200 truncate flex-1 cursor-pointer hover:text-indigo-100"
+            >
+              <Clock className="w-3.5 h-3.5 text-indigo-400 flex-shrink-0" />
+              <span className="font-semibold text-indigo-400 flex-shrink-0">
+                Time-Capsules ({scheduledMessages.length}):
+              </span>
+              <span className="truncate italic text-slate-300">
+                Next unlocks{" "}
+                {new Date(scheduledMessages[0].scheduledFor).toLocaleString([], {
+                  month: "short",
+                  day: "numeric",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowScheduledDropdown(!showScheduledDropdown)}
+              title="View scheduled Time-Capsules"
+              className="text-slate-400 hover:text-white p-1.5 ml-2 cursor-pointer flex items-center gap-1"
+            >
+              {showScheduledDropdown ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          {showScheduledDropdown && (
+            <div className="px-4 sm:px-6 pb-3 pt-1 space-y-2 border-t border-indigo-500/20 max-h-48 overflow-y-auto">
+              {scheduledMessages.map((sm) => (
+                <div
+                  key={sm._id}
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-[#0E1422] border border-[#232F46] text-xs gap-3"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-white font-medium truncate">
+                      {sm.message || sm.fileName || (sm.image ? "Photo attachment" : "Attachment")}
+                    </p>
+                    <p className="text-[10px] text-indigo-400 mt-0.5">
+                      Unlocks: {new Date(sm.scheduledFor).toLocaleString()}
+                    </p>
+                  </div>
+
+                  {onCancelScheduledMessage && (
+                    <button
+                      type="button"
+                      onClick={() => onCancelScheduledMessage(sm._id)}
+                      title="Cancel Time-Capsule"
+                      className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer flex-shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ----------------- MESSAGES CONTAINER ----------------- */}
       <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-4">
         {filteredMessages.length === 0 ? (
@@ -429,6 +575,14 @@ const ChatArea = ({
                   {m.isPinned && (
                     <div className="absolute -top-2 -left-2 p-1 rounded-full bg-amber-500 text-slate-950 shadow-md">
                       <Pin className="w-2.5 h-2.5" />
+                    </div>
+                  )}
+
+                  {/* Unlocked Time-Capsule Badge */}
+                  {m.isTimeCapsule && !m.isDeleted && (
+                    <div className="mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-300/30 text-[10px] font-semibold text-indigo-100">
+                      <Clock className="w-2.5 h-2.5" />
+                      <span>Time-Capsule</span>
                     </div>
                   )}
 
@@ -659,6 +813,84 @@ const ChatArea = ({
         </div>
       )}
 
+      {/* ----------------- TIME-CAPSULE SCHEDULER POPOVER ----------------- */}
+      {showSchedulePicker && (
+        <div className="px-4 sm:px-6 py-3 bg-[#121722] border-t border-indigo-500/30 space-y-2.5 flex-shrink-0">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-indigo-300 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5" /> Schedule Time-Capsule Delivery
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowSchedulePicker(false)}
+              className="p-1 text-slate-400 hover:text-white rounded-lg cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => applySchedulePreset(new Date(Date.now() + 15 * 1000))}
+              className="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 text-[11px] font-medium cursor-pointer"
+            >
+              In 15s (Test)
+            </button>
+            <button
+              type="button"
+              onClick={() => applySchedulePreset(new Date(Date.now() + 60 * 1000))}
+              className="px-2.5 py-1 rounded-lg bg-[#171E2C] hover:bg-[#1E293B] text-slate-300 border border-[#232D42] text-[11px] font-medium cursor-pointer"
+            >
+              In 1 min
+            </button>
+            <button
+              type="button"
+              onClick={() => applySchedulePreset(new Date(Date.now() + 60 * 60 * 1000))}
+              className="px-2.5 py-1 rounded-lg bg-[#171E2C] hover:bg-[#1E293B] text-slate-300 border border-[#232D42] text-[11px] font-medium cursor-pointer"
+            >
+              In 1 hour
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const tmrw = new Date();
+                tmrw.setDate(tmrw.getDate() + 1);
+                tmrw.setHours(9, 0, 0, 0);
+                applySchedulePreset(tmrw);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[#171E2C] hover:bg-[#1E293B] text-slate-300 border border-[#232D42] text-[11px] font-medium cursor-pointer"
+            >
+              Tomorrow 9 AM
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="datetime-local"
+              value={scheduledDateTime}
+              onChange={(e) => {
+                setScheduledDateTime(e.target.value);
+                setExactScheduledIso(null);
+                setScheduleError("");
+              }}
+              className="flex-1 py-2 px-3 rounded-xl bg-[#171E2C] border border-[#232D42] text-white text-xs outline-none focus:border-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={handleScheduleSubmit}
+              disabled={scheduleLoading || (!text.trim() && !selectedImage && !selectedFile)}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <Clock className="w-3.5 h-3.5" />
+              <span>{scheduleLoading ? "Sealing..." : "Seal Time-Capsule"}</span>
+            </button>
+          </div>
+
+          {scheduleError && <p className="text-[11px] text-rose-400">{scheduleError}</p>}
+        </div>
+      )}
+
       {/* ----------------- CHAT INPUT FORM ----------------- */}
       <form onSubmit={handleSubmit} className="p-3 sm:p-4 bg-[#121722] border-t border-[#1E2638] flex items-center gap-2 sm:gap-3 flex-shrink-0">
         {/* Photo Upload Button */}
@@ -691,6 +923,22 @@ const ChatArea = ({
           onChange={handleInputChange}
           className="flex-1 py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl bg-[#171E2C] border border-[#232D42] text-white text-base sm:text-sm outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500 placeholder:text-slate-500"
         />
+
+        {/* Schedule Time-Capsule Button */}
+        {onScheduleMessage && (
+          <button
+            type="button"
+            onClick={handleToggleSchedulePicker}
+            title="Schedule Time-Capsule Message"
+            className={`p-2 sm:p-2.5 rounded-xl transition-colors cursor-pointer touch-manipulation ${
+              showSchedulePicker
+                ? "bg-indigo-600/20 text-indigo-400 border border-indigo-500/40"
+                : "text-slate-400 hover:text-indigo-400 hover:bg-indigo-500/10"
+            }`}
+          >
+            <Clock className="w-5 h-5" />
+          </button>
+        )}
 
         {/* Send Button */}
         <button

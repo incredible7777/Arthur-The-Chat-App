@@ -11,6 +11,11 @@ import {
   appendCachedRoomMessage,
   invalidateRoomMessagesCache,
 } from "../services/redisService.js";
+import {
+  isQueueReady,
+  enqueueScheduledMessage,
+  cancelScheduledMessageJob,
+} from "../queues/arthurQueue.js";
 
 /**
  * Get or create a 1-on-1 Chat Room between two users
@@ -94,7 +99,10 @@ export const getMessagesByRoom = async (req, res) => {
       return res.status(200).json(cachedMessages);
     }
 
-    const messages = await ChatMessage.find({ chatRoomId })
+    const messages = await ChatMessage.find({
+      chatRoomId,
+      isScheduled: { $ne: true }, // Keep pending Time-Capsules hidden until unlocked
+    })
       .populate("sender", "username avatar")
       .sort({ createdAt: 1 });
 
@@ -314,5 +322,135 @@ export const toggleReaction = async (req, res) => {
     res.status(200).json(updated);
   } catch (error) {
     res.status(500).json({ message: "Failed to update reaction", error: error.message });
+  }
+};
+
+/**
+ * Schedule a Time-Capsule message via BullMQ delayed job
+ */
+export const scheduleMessage = async (req, res) => {
+  try {
+    const {
+      chatRoomId,
+      message,
+      image,
+      fileUrl,
+      fileName,
+      fileSize,
+      messageType,
+      replyTo,
+      scheduledFor,
+    } = req.body;
+    const senderId = req.user.userId;
+
+    if (!chatRoomId || !scheduledFor) {
+      return res.status(400).json({ message: "chatRoomId and scheduledFor timestamp are required" });
+    }
+
+    if (!message?.trim() && !image && !fileUrl) {
+      return res.status(400).json({ message: "Cannot schedule an empty Time-Capsule" });
+    }
+
+    const targetDate = new Date(scheduledFor);
+    if (Number.isNaN(targetDate.getTime())) {
+      return res.status(400).json({ message: "Invalid scheduledFor date" });
+    }
+
+    const delayMs = targetDate.getTime() - Date.now();
+    if (delayMs < 5000) {
+      return res.status(400).json({ message: "Please pick a time at least 5 seconds in the future" });
+    }
+    if (delayMs > 30 * 24 * 60 * 60 * 1000) {
+      return res.status(400).json({ message: "Time-Capsules can be scheduled up to 30 days ahead" });
+    }
+
+    if (!isQueueReady()) {
+      return res.status(503).json({
+        message: "Time-Capsule queue requires Redis to be connected.",
+      });
+    }
+
+    const newCapsule = await ChatMessage.create({
+      chatRoomId,
+      sender: senderId,
+      message: message || "",
+      image: image || null,
+      fileUrl: fileUrl || null,
+      fileName: fileName || null,
+      fileSize: fileSize || null,
+      messageType: messageType || (image ? "image" : fileUrl ? "file" : "text"),
+      replyTo: replyTo || null,
+      isScheduled: true,
+      isTimeCapsule: true,
+      scheduledFor: targetDate,
+    });
+
+    const queued = await enqueueScheduledMessage({
+      messageId: newCapsule._id,
+      delayMs,
+    });
+
+    if (!queued) {
+      await ChatMessage.findByIdAndDelete(newCapsule._id);
+      return res.status(503).json({ message: "Failed to enqueue Time-Capsule job" });
+    }
+
+    const populated = await ChatMessage.findById(newCapsule._id).populate(
+      "sender",
+      "username avatar"
+    );
+
+    res.status(201).json(populated);
+  } catch (error) {
+    res.status(500).json({ message: "Failed to schedule Time-Capsule", error: error.message });
+  }
+};
+
+/**
+ * List pending Time-Capsules created by the logged-in user in a room
+ */
+export const getScheduledMessages = async (req, res) => {
+  try {
+    const { chatRoomId } = req.params;
+    const currentUserId = req.user.userId;
+
+    const capsules = await ChatMessage.find({
+      chatRoomId,
+      sender: currentUserId,
+      isScheduled: true,
+      isDeleted: false,
+    })
+      .populate("sender", "username avatar")
+      .sort({ scheduledFor: 1 });
+
+    res.status(200).json(capsules);
+  } catch (error) {
+    res.status(500).json({ message: "Failed to fetch scheduled Time-Capsules", error: error.message });
+  }
+};
+
+/**
+ * Cancel a pending Time-Capsule before it unlocks
+ */
+export const cancelScheduledMessage = async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const currentUserId = req.user.userId;
+
+    const msg = await ChatMessage.findById(messageId);
+    if (!msg || !msg.isScheduled) {
+      return res.status(404).json({ message: "Scheduled Time-Capsule not found" });
+    }
+
+    if (String(msg.sender) !== String(currentUserId)) {
+      return res.status(403).json({ message: "You can only cancel your own Time-Capsules" });
+    }
+
+    await cancelScheduledMessageJob(messageId);
+    await ChatMessage.findByIdAndDelete(messageId);
+
+    res.status(200).json({ success: true, messageId });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to cancel Time-Capsule", error: error.message });
   }
 };

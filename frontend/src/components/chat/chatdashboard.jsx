@@ -23,6 +23,7 @@ const ChatDashboard = () => {
   const [isTyping, setIsTyping] = useState(false);
   const [typingUsers, setTypingUsers] = useState({});
   const [unreadCounts, setUnreadCounts] = useState({});
+  const [scheduledMessages, setScheduledMessages] = useState([]);
   const [isAiOpen, setIsAiOpen] = useState(false);
 
   // Fetch initial profile, friends, & unread message counts
@@ -154,6 +155,23 @@ const ChatDashboard = () => {
       }
     });
 
+    // Real-time Time-Capsule unlocked & delivered to sender ⏳
+    socket.on("scheduledMessageDelivered", (deliveredMsg) => {
+      setScheduledMessages((prev) => prev.filter((m) => m._id !== deliveredMsg._id));
+      if (activeRoom && String(deliveredMsg.chatRoomId) === String(activeRoom._id)) {
+        setMessages((prev) => {
+          if (deliveredMsg._id && prev.some((m) => m._id === deliveredMsg._id)) return prev;
+          return [...prev, deliveredMsg];
+        });
+      }
+    });
+
+    // Temporary 24h Guest expiration notice 🧹
+    socket.on("guestExpired", ({ message }) => {
+      alert(message || "Your 24-hour temporary Guest session has expired.");
+      logout();
+    });
+
     return () => {
       socket.off("getMessage");
       socket.off("messagesSeen");
@@ -164,8 +182,10 @@ const ChatDashboard = () => {
       socket.off("userStopTyping");
       socket.off("friendOnline");
       socket.off("friendOffline");
+      socket.off("scheduledMessageDelivered");
+      socket.off("guestExpired");
     };
-  }, [activeRoom, activeChat]);
+  }, [activeRoom, activeChat, logout]);
 
   // Select a friend to chat with & mark messages as read
   const handleSelectChat = async (friend) => {
@@ -181,9 +201,13 @@ const ChatDashboard = () => {
       const roomRes = await API.post("/message/room", { receiverId: friend._id });
       setActiveRoom(roomRes.data);
 
-      // Fetch message history for this room
-      const msgsRes = await API.get(`/message/${roomRes.data._id}`);
+      // Fetch message history & pending Time-Capsules for this room
+      const [msgsRes, schedRes] = await Promise.all([
+        API.get(`/message/${roomRes.data._id}`),
+        API.get(`/message/scheduled/${roomRes.data._id}`).catch(() => ({ data: [] })),
+      ]);
       setMessages(msgsRes.data);
+      setScheduledMessages(schedRes.data || []);
 
       // Mark unread messages in this room as read
       await API.post("/message/read", { chatRoomId: roomRes.data._id });
@@ -206,25 +230,27 @@ const ChatDashboard = () => {
   const handleBackToContacts = () => {
     setActiveChat(null);
     setActiveRoom(null);
+    setScheduledMessages([]);
     setIsTyping(false);
   };
+
+  const buildMessagePayload = (text, image = null, fileObj = null, replyTo = null) => ({
+    chatRoomId: activeRoom._id,
+    message: text,
+    image: image || null,
+    fileUrl: fileObj ? fileObj.fileUrl : null,
+    fileName: fileObj ? fileObj.fileName : null,
+    fileSize: fileObj ? fileObj.fileSize : null,
+    messageType: image ? "image" : fileObj ? "file" : "text",
+    replyTo: replyTo || null,
+  });
 
   // Send message (text, image, document file, or reply) handler
   const handleSendMessage = async (text, image = null, fileObj = null, replyTo = null) => {
     if (!activeRoom || !activeChat) return;
 
     try {
-      const payload = {
-        chatRoomId: activeRoom._id,
-        message: text,
-        image: image || null,
-        fileUrl: fileObj ? fileObj.fileUrl : null,
-        fileName: fileObj ? fileObj.fileName : null,
-        fileSize: fileObj ? fileObj.fileSize : null,
-        messageType: image ? "image" : fileObj ? "file" : "text",
-        replyTo: replyTo || null,
-      };
-
+      const payload = buildMessagePayload(text, image, fileObj, replyTo);
       const res = await API.post("/message/send", payload);
 
       setMessages((prev) => [...prev, res.data]);
@@ -239,6 +265,40 @@ const ChatDashboard = () => {
       }
     } catch (err) {
       console.error("Failed to send message:", err);
+    }
+  };
+
+  // Schedule Time-Capsule message via BullMQ delayed queue ⏳
+  const handleScheduleMessage = async (
+    text,
+    image = null,
+    fileObj = null,
+    replyTo = null,
+    scheduledFor
+  ) => {
+    if (!activeRoom || !activeChat) return;
+
+    const payload = {
+      ...buildMessagePayload(text, image, fileObj, replyTo),
+      scheduledFor,
+    };
+
+    const res = await API.post("/message/schedule", payload);
+    setScheduledMessages((prev) =>
+      [...prev, res.data].sort(
+        (a, b) => new Date(a.scheduledFor) - new Date(b.scheduledFor)
+      )
+    );
+    return res.data;
+  };
+
+  // Cancel a pending Time-Capsule before it unlocks
+  const handleCancelScheduledMessage = async (messageId) => {
+    try {
+      await API.delete(`/message/scheduled/${messageId}`);
+      setScheduledMessages((prev) => prev.filter((m) => m._id !== messageId));
+    } catch (err) {
+      alert(err.response?.data?.message || "Failed to cancel Time-Capsule");
     }
   };
 
@@ -362,8 +422,11 @@ const ChatDashboard = () => {
           activeChat={activeChat}
           activeRoom={activeRoom}
           messages={messages}
+          scheduledMessages={scheduledMessages}
           isTyping={isTyping}
           onSendMessage={handleSendMessage}
+          onScheduleMessage={handleScheduleMessage}
+          onCancelScheduledMessage={handleCancelScheduledMessage}
           onUnsendMessage={handleUnsendMessage}
           onTogglePinMessage={handleTogglePinMessage}
           onToggleReaction={handleToggleReaction}
