@@ -18,6 +18,7 @@ import {
   addUserSocket,
   removeUserSocket,
   getUserSocketIds,
+  refreshUserSocketTTL,
   setTypingState,
   clearTypingState,
 } from "./services/redisService.js";
@@ -108,6 +109,18 @@ io.on("connection", async (socket) => {
     // Feature 2: Store socket ID in Redis Set `arthur:sockets:<userId>` (with 1h safety TTL)
     // so multi-tab presence survives server restarts and works across clustered servers.
     await addUserSocket(userId, socket.id);
+
+    // Keep the 1h TTL refreshed while this tab remains open (throttled to once every 10 mins)
+    // via Socket.IO's built-in Engine.IO ping/pong heartbeat.
+    let lastTtlRefresh = Date.now();
+    const TTL_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+    socket.conn?.on("heartbeat", () => {
+      const now = Date.now();
+      if (now - lastTtlRefresh >= TTL_REFRESH_INTERVAL_MS) {
+        lastTtlRefresh = now;
+        refreshUserSocketTTL(userId, socket.id);
+      }
+    });
 
     // Update isOnline: true in MongoDB and notify online friends
     User.findByIdAndUpdate(userId, { isOnline: true }, { new: true })

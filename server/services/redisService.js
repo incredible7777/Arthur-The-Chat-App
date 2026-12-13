@@ -139,6 +139,24 @@ export const getUserSocketIds = async (userId) => {
   return set ? Array.from(set) : [];
 };
 
+/**
+ * Keeps an active user's 1-hour socket TTL alive while the browser tab stays open.
+ * Uses 1 lightweight `EXPIRE` command; if the key ever disappeared (e.g. Redis restart),
+ * it automatically re-adds the socket so presence self-heals.
+ */
+export const refreshUserSocketTTL = async (userId, socketId) => {
+  if (!isRedisReady() || !userId) return;
+  const uid = String(userId);
+  try {
+    const extended = await redis.expire(REDIS_KEYS.userSockets(uid), REDIS_TTLS.SOCKET_SET);
+    if (extended === 0 && socketId) {
+      await addUserSocket(uid, socketId);
+    }
+  } catch (err) {
+    console.warn("⚠️ Redis refreshUserSocketTTL error:", err.message);
+  }
+};
+
 /* ============================================================================
  * FEATURE 5: O(1) UNREAD MESSAGE COUNTERS (Redis Hash)
  * ========================================================================== */
