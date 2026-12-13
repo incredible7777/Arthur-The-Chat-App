@@ -1,6 +1,16 @@
 import mongoose from "mongoose";
 import ChatRoom from "../models/chatroom.js";
 import ChatMessage from "../models/chatmssg.js";
+import {
+  incrementUnreadCount,
+  clearUnreadCountForSender,
+  getCachedUnreadCounts,
+  setCachedUnreadCounts,
+  getCachedRoomMessages,
+  setCachedRoomMessages,
+  appendCachedRoomMessage,
+  invalidateRoomMessagesCache,
+} from "../services/redisService.js";
 
 /**
  * Get or create a 1-on-1 Chat Room between two users
@@ -52,6 +62,19 @@ export const createMessage = async (req, res) => {
       "username avatar"
     );
 
+    // Feature 5: Increment unread counter in Redis Hash `arthur:unread:<receiverId>`
+    const room = await ChatRoom.findById(chatRoomId).select("members");
+    if (room?.members) {
+      await Promise.all(
+        room.members
+          .filter((memberId) => String(memberId) !== String(senderId))
+          .map((receiverId) => incrementUnreadCount(receiverId, senderId, 1))
+      );
+    }
+
+    // Feature 6: Append newly sent message to hot room cache (keeps latest 50)
+    await appendCachedRoomMessage(chatRoomId, populatedMessage.toObject());
+
     res.status(201).json(populatedMessage);
   } catch (error) {
     res.status(500).json({ message: "Failed to create message", error: error.message });
@@ -65,9 +88,21 @@ export const getMessagesByRoom = async (req, res) => {
   try {
     const { chatRoomId } = req.params;
 
+    // Feature 6: Serve hot chat history (latest 50 msgs) directly from Redis List if cached
+    const cachedMessages = await getCachedRoomMessages(chatRoomId);
+    if (cachedMessages) {
+      return res.status(200).json(cachedMessages);
+    }
+
     const messages = await ChatMessage.find({ chatRoomId })
       .populate("sender", "username avatar")
       .sort({ createdAt: 1 });
+
+    // Cache latest 50 messages in Redis (`arthur:room:msgs:<chatRoomId>`, EX 3600)
+    await setCachedRoomMessages(
+      chatRoomId,
+      messages.map((m) => m.toObject())
+    );
 
     res.status(200).json(messages);
   } catch (error) {
@@ -83,7 +118,7 @@ export const markMessagesAsRead = async (req, res) => {
     const { chatRoomId } = req.body;
     const currentUserId = req.user.userId;
 
-    await ChatMessage.updateMany(
+    const readUpdate = await ChatMessage.updateMany(
       {
         chatRoomId,
         sender: { $ne: currentUserId },
@@ -93,6 +128,21 @@ export const markMessagesAsRead = async (req, res) => {
         $set: { isRead: true, readAt: new Date() },
       }
     );
+
+    // Feature 6: Invalidate room cache if `isRead` flags changed so seen checkmarks stay accurate
+    if (readUpdate.modifiedCount > 0) {
+      await invalidateRoomMessagesCache(chatRoomId);
+    }
+
+    // Feature 5: Clear unread badge count in Redis (`HDEL arthur:unread:<currentUserId> <senderId>`)
+    const room = await ChatRoom.findById(chatRoomId).select("members");
+    if (room?.members) {
+      await Promise.all(
+        room.members
+          .filter((memberId) => String(memberId) !== String(currentUserId))
+          .map((otherId) => clearUnreadCountForSender(currentUserId, otherId))
+      );
+    }
 
     res.status(200).json({ success: true, message: "Messages marked as read" });
   } catch (error) {
@@ -107,26 +157,42 @@ export const getUnreadCounts = async (req, res) => {
   try {
     const currentUserId = req.user.userId;
 
-    const unreadMessages = await ChatMessage.aggregate([
-      {
-        $match: {
-          sender: { $ne: new mongoose.Types.ObjectId(currentUserId) },
-          isRead: false,
-          isDeleted: false,
-        },
-      },
-      {
-        $group: {
-          _id: "$sender",
-          count: { $sum: 1 },
-        },
-      },
-    ]);
+    // Feature 5: Try O(1) Redis Hash lookup first (`HGETALL arthur:unread:<userId>`)
+    const cachedCounts = await getCachedUnreadCounts(currentUserId);
+    if (cachedCounts !== null) {
+      return res.status(200).json(cachedCounts);
+    }
+
+    // Cache miss or Redis offline -> compute from MongoDB scoped to rooms user belongs to
+    const userRooms = await ChatRoom.find({ members: currentUserId }).select("_id");
+    const roomIds = userRooms.map((r) => r._id);
 
     const counts = {};
-    unreadMessages.forEach((item) => {
-      counts[item._id.toString()] = item.count;
-    });
+    if (roomIds.length > 0) {
+      const unreadMessages = await ChatMessage.aggregate([
+        {
+          $match: {
+            chatRoomId: { $in: roomIds },
+            sender: { $ne: new mongoose.Types.ObjectId(currentUserId) },
+            isRead: false,
+            isDeleted: false,
+          },
+        },
+        {
+          $group: {
+            _id: "$sender",
+            count: { $sum: 1 },
+          },
+        },
+      ]);
+
+      unreadMessages.forEach((item) => {
+        counts[item._id.toString()] = item.count;
+      });
+    }
+
+    // Hydrate Redis Hash so subsequent calls are O(1)
+    await setCachedUnreadCounts(currentUserId, counts);
 
     res.status(200).json(counts);
   } catch (error) {
@@ -151,11 +217,27 @@ export const deleteMessage = async (req, res) => {
       return res.status(403).json({ message: "You can only unsend your own messages" });
     }
 
+    const wasUnread = !message.isRead;
     message.isDeleted = true;
     message.message = "This message was unsent";
     message.image = null;
     message.fileUrl = null;
     await message.save();
+
+    // If an unread message is unsent before receiver reads it, decrement their Redis unread badge
+    if (wasUnread) {
+      const room = await ChatRoom.findById(message.chatRoomId).select("members");
+      if (room?.members) {
+        await Promise.all(
+          room.members
+            .filter((memberId) => String(memberId) !== String(currentUserId))
+            .map((receiverId) => incrementUnreadCount(receiverId, currentUserId, -1))
+        );
+      }
+    }
+
+    // Feature 6: Invalidate room cache on unsend so deleted state reflects immediately
+    await invalidateRoomMessagesCache(message.chatRoomId);
 
     res.status(200).json({ success: true, message });
   } catch (error) {
@@ -179,6 +261,9 @@ export const togglePinMessage = async (req, res) => {
     await message.save();
 
     const updated = await ChatMessage.findById(messageId).populate("sender", "username avatar");
+
+    // Feature 6: Invalidate room cache when pin status changes
+    await invalidateRoomMessagesCache(message.chatRoomId);
 
     res.status(200).json(updated);
   } catch (error) {
@@ -222,6 +307,9 @@ export const toggleReaction = async (req, res) => {
 
     await message.save();
     const updated = await ChatMessage.findById(messageId).populate("sender", "username avatar");
+
+    // Feature 6: Invalidate room cache when emoji reactions change
+    await invalidateRoomMessagesCache(message.chatRoomId);
 
     res.status(200).json(updated);
   } catch (error) {

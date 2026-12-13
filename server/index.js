@@ -1,10 +1,12 @@
 import express from "express";
 import http from "http";
 import { Server } from "socket.io";
+import { createAdapter } from "@socket.io/redis-adapter";
 import cors from "cors";
 import dotenv from "dotenv";
 import "./config/mongo.js";
 import "./config/mailconfig.js";
+import { pubClient, subClient, isPubSubAvailable, waitForPubSubReady } from "./config/redis.js";
 import authRoutes from "./routes/auth.js";
 import userRoutes from "./routes/user.js";
 import chatMessageRoutes from "./routes/chatmssg.js";
@@ -12,6 +14,13 @@ import adminRoutes from "./routes/admin.js";
 import aiRoutes from "./routes/ai.js";
 import { VerifySocketToken } from "./middlewares/verifytoken.js";
 import User from "./models/user.js";
+import {
+  addUserSocket,
+  removeUserSocket,
+  getUserSocketIds,
+  setTypingState,
+  clearTypingState,
+} from "./services/redisService.js";
 
 // Load environment variables
 dotenv.config();
@@ -45,49 +54,76 @@ app.get("/", (req, res) => {
   res.send("Arthur Real-Time Chat API Server is Running Cleanly 🚀");
 });
 
-// Configure Socket.IO Server with CORS
+// Configure Socket.IO Server with CORS + Connection State Recovery
 const io = new Server(server, {
   cors: {
     origin: true,
     credentials: true,
   },
+  // Feature 1: Connection State Recovery automatically replays missed packets
+  // if a client temporarily loses Wi-Fi/mobile signal for up to 2 minutes.
+  connectionStateRecovery: {
+    maxDisconnectionDuration: 2 * 60 * 1000,
+    skipMiddlewares: true,
+  },
 });
+
+// Feature 1: Attach @socket.io/redis-adapter once Pub/Sub clients authenticate cleanly.
+// Waiting for ready prevents an unhandled WRONGPASS crash if REDIS_URL has a bad token.
+if (isPubSubAvailable()) {
+  waitForPubSubReady().then((ready) => {
+    if (ready) {
+      io.adapter(createAdapter(pubClient, subClient));
+      console.log("📡 Socket.IO Redis Adapter attached (multi-instance Pub/Sub enabled)");
+    } else {
+      console.warn("⚠️ Redis Pub/Sub not ready — Socket.IO running in single-instance fallback mode.");
+    }
+  });
+}
 
 // Verify JWT token for incoming socket connections
 io.use(VerifySocketToken);
-//for solving multiple tabs problem 
-// A big phone-book (for real-time tracking): Map to track connected online users: Key = userId (string), Value = Set of socket IDs
-global.onlineUsers = new Map();
+
+/**
+ * Helper: Emit a Socket.IO event to ALL open tabs of a target user.
+ * Because `@socket.io/redis-adapter` is attached, `io.to(sockId)` works
+ * even if the user's tabs are connected to a different Node/Render instance!
+ */
+const emitToUser = async (targetUserId, eventName, payload) => {
+  if (!targetUserId) return;
+  const targetSockets = await getUserSocketIds(targetUserId);
+  targetSockets.forEach((sockId) => {
+    io.to(sockId).emit(eventName, payload);
+  });
+};
+
 // Main socket connection event
-io.on("connection", (socket) => {
+io.on("connection", async (socket) => {
   const userId = socket.user?.userId ? String(socket.user.userId) : null;
+  // Track active typing targets per socket so disconnects clean up immediately
+  socket.data.activeTyping = new Map(); // chatRoomId -> receiverId
   console.log(`🔌 User connected to socket: ${userId} (Socket ID: ${socket.id})`);
 
   if (userId) {
-    // If this user opens a new tab, they appear as online in ALL tabs
-    // If Atulya is not in the phonebook yet, give him an empty Set 
-    if (!onlineUsers.has(userId)) {
-      onlineUsers.set(userId, new Set());
-    }
-    // Add this specific tab's socket ID to Atulya's Set
-    onlineUsers.get(userId).add(socket.id);
+    // Feature 2: Store socket ID in Redis Set `arthur:sockets:<userId>` (with 1h safety TTL)
+    // so multi-tab presence survives server restarts and works across clustered servers.
+    await addUserSocket(userId, socket.id);
 
-    // Update isOnline: true in MongoDB
-    User.findByIdAndUpdate(userId, { isOnline: true }, { new: true }).then(async (user) => {
-      if (user && user.friends) {
-        user.friends.forEach((friendId) => {
-          const friendSockets = onlineUsers.get(String(friendId));
-          if (friendSockets) {
-            friendSockets.forEach((sockId) => {
-              io.to(sockId).emit("friendOnline", {
+    // Update isOnline: true in MongoDB and notify online friends
+    User.findByIdAndUpdate(userId, { isOnline: true }, { new: true })
+      .then(async (user) => {
+        if (user && user.friends) {
+          await Promise.all(
+            user.friends.map((friendId) =>
+              emitToUser(friendId, "friendOnline", {
                 userId: user._id,
                 username: user.username,
-              });
-            });
-          }
-        });
-      }
-    });
+              })
+            )
+          );
+        }
+      })
+      .catch((err) => console.error("Online status update error:", err.message));
   }
 
   // Join Room for 1-on-1 / Group Chat Sync
@@ -98,141 +134,116 @@ io.on("connection", (socket) => {
   });
 
   // Event: Send real-time private message
-  socket.on("sendMessage", (data) => {
+  socket.on("sendMessage", async (data) => {
     const { receiverId, message, image, fileUrl, fileName, fileSize, messageType, chatRoomId, sender } = data;
     const roomStr = String(chatRoomId);
+    const outgoingPayload = {
+      chatRoomId,
+      sender,
+      message,
+      image,
+      fileUrl,
+      fileName,
+      fileSize,
+      messageType,
+      createdAt: new Date().toISOString(),
+    };
 
     // Broadcast to room
     if (chatRoomId) {
-      socket.to(roomStr).emit("getMessage", {
-        chatRoomId,
-        sender,
-        message,
-        image,
-        fileUrl,
-        fileName,
-        fileSize,
-        messageType,
-        createdAt: new Date().toISOString(),
-      });
+      socket.to(roomStr).emit("getMessage", outgoingPayload);
     }
 
-    // Broadcast to all sockets registered for receiverId means
-    // Give Atulya's receiver the message in ALL his open tabs
-    const receiverSockets = onlineUsers.get(String(receiverId));
-    if (receiverSockets) {
-      receiverSockets.forEach((sockId) => {
-        io.to(sockId).emit("getMessage", {
-          chatRoomId,
-          sender,
-          message,
-          image,
-          fileUrl,
-          fileName,
-          fileSize,
-          messageType,
-          createdAt: new Date().toISOString(),
-        });
-      });
+    // Broadcast to all active tabs of receiverId via Redis presence
+    await emitToUser(receiverId, "getMessage", outgoingPayload);
+
+    // Clear any active typing state on message send
+    if (chatRoomId && userId) {
+      socket.data.activeTyping.delete(String(chatRoomId));
+      await clearTypingState(chatRoomId, userId);
     }
   });
 
   // Event: Handle real-time read receipt (markAsRead)
-  socket.on("markAsRead", ({ chatRoomId, senderId }) => {
-    const senderSockets = onlineUsers.get(String(senderId));
-    if (senderSockets) {
-      senderSockets.forEach((sockId) => {
-        io.to(sockId).emit("messagesSeen", { chatRoomId });
-      });
-    }
+  socket.on("markAsRead", async ({ chatRoomId, senderId }) => {
+    await emitToUser(senderId, "messagesSeen", { chatRoomId });
   });
 
-  // Event: User started typing ✍️
-  socket.on("typing", ({ receiverId, chatRoomId, username }) => {
-    const receiverSockets = onlineUsers.get(String(receiverId));
-    if (receiverSockets) {
-      receiverSockets.forEach((sockId) => {
-        io.to(sockId).emit("userTyping", {
-          chatRoomId,
-          senderId: userId,
-          username,
-        });
-      });
+  // Event: User started typing ✍️ (Feature 7: 4s auto-expiring TTL in Redis)
+  socket.on("typing", async ({ receiverId, chatRoomId, username }) => {
+    if (chatRoomId && userId) {
+      socket.data.activeTyping.set(String(chatRoomId), receiverId);
+      await setTypingState(chatRoomId, userId);
     }
+    await emitToUser(receiverId, "userTyping", {
+      chatRoomId,
+      senderId: userId,
+      username,
+    });
   });
 
   // Event: User stopped typing
-  socket.on("stopTyping", ({ receiverId, chatRoomId }) => {
-    const receiverSockets = onlineUsers.get(String(receiverId));
-    if (receiverSockets) {
-      receiverSockets.forEach((sockId) => {
-        io.to(sockId).emit("userStopTyping", {
-          chatRoomId,
-          senderId: userId,
-        });
-      });
+  socket.on("stopTyping", async ({ receiverId, chatRoomId }) => {
+    if (chatRoomId && userId) {
+      socket.data.activeTyping.delete(String(chatRoomId));
+      await clearTypingState(chatRoomId, userId);
     }
+    await emitToUser(receiverId, "userStopTyping", {
+      chatRoomId,
+      senderId: userId,
+    });
   });
 
   // Event: Unsend / Delete Message 🗑️
-  socket.on("deleteMessage", ({ receiverId, messageId, chatRoomId }) => {
-    const receiverSockets = onlineUsers.get(String(receiverId));
-    if (receiverSockets) {
-      // Send notification to receiver's active tabs
-      receiverSockets.forEach((sockId) => {
-        io.to(sockId).emit("messageDeleted", { chatRoomId, messageId });
-      });
-    }
+  socket.on("deleteMessage", async ({ receiverId, messageId, chatRoomId }) => {
+    await emitToUser(receiverId, "messageDeleted", { chatRoomId, messageId });
   });
 
   // Event: Pin / Unpin Message 📌
-  socket.on("pinMessage", ({ receiverId, messageId, isPinned, chatRoomId }) => {
-    const receiverSockets = onlineUsers.get(String(receiverId));
-    // Send notification to receiver's active tabs
-    if (receiverSockets) {
-      receiverSockets.forEach((sockId) => {
-        io.to(sockId).emit("messagePinned", { chatRoomId, messageId, isPinned });
-      });
-    }
+  socket.on("pinMessage", async ({ receiverId, messageId, isPinned, chatRoomId }) => {
+    await emitToUser(receiverId, "messagePinned", { chatRoomId, messageId, isPinned });
   });
 
   // Event: Emoji Reaction 🎭
-  socket.on("reactMessage", ({ receiverId, messageId, reactions, chatRoomId }) => {
-    const receiverSockets = onlineUsers.get(String(receiverId));
-    if (receiverSockets) {
-      receiverSockets.forEach((sockId) => {
-        io.to(sockId).emit("messageReacted", { chatRoomId, messageId, reactions });
-      });
-    }
+  socket.on("reactMessage", async ({ receiverId, messageId, reactions, chatRoomId }) => {
+    await emitToUser(receiverId, "messageReacted", { chatRoomId, messageId, reactions });
   });
 
   // Event: Handle disconnect
-  socket.on("disconnect", () => {
+  socket.on("disconnect", async () => {
     console.log(`🔌 User disconnected: ${userId} (Socket ID: ${socket.id})`);
-    // 1. Remove this tab from the phone-book
-    if (userId && onlineUsers.has(userId)) {
-      const userSockets = onlineUsers.get(userId);
-      userSockets.delete(socket.id);
-      // 2. Only if ALL tabs are closed (size === 0), mark offline
+    if (!userId) return;
 
-      if (userSockets.size === 0) {
-        onlineUsers.delete(userId);
+    // Feature 7: Clear any active typing indicators immediately if user closes tab mid-typing
+    if (socket.data.activeTyping?.size > 0) {
+      await Promise.all(
+        Array.from(socket.data.activeTyping.entries()).map(async ([roomId, receiverId]) => {
+          await clearTypingState(roomId, userId);
+          await emitToUser(receiverId, "userStopTyping", {
+            chatRoomId: roomId,
+            senderId: userId,
+          });
+        })
+      );
+      socket.data.activeTyping.clear();
+    }
 
-         // Tell database: isOnline = false
-        User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: new Date() }).then((user) => {
+    // 1. Remove only this tab's socket ID from Redis Set
+    // 2. Returns false ONLY when the user has zero open tabs remaining
+    const stillOnline = await removeUserSocket(userId, socket.id);
+
+    if (!stillOnline) {
+      User.findByIdAndUpdate(userId, { isOnline: false, lastSeen: new Date() })
+        .then(async (user) => {
           if (user && user.friends) {
-            // Tell all of Atulya's friends that he just went offline
-            user.friends.forEach((friendId) => {
-              const friendSockets = onlineUsers.get(String(friendId));
-              if (friendSockets) {
-                friendSockets.forEach((sockId) => {
-                  io.to(sockId).emit("friendOffline", { userId: user._id });
-                });
-              }
-            });
+            await Promise.all(
+              user.friends.map((friendId) =>
+                emitToUser(friendId, "friendOffline", { userId: user._id })
+              )
+            );
           }
-        });
-      }
+        })
+        .catch((err) => console.error("Offline status update error:", err.message));
     }
   });
 });

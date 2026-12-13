@@ -4,6 +4,8 @@ import jwt from "jsonwebtoken";
 import User from "../models/user.js";
 import Otp from "../models/otp.js";
 import { sendOtpEmail } from "../services/mailservice.js";
+import { redis, isRedisReady } from "../config/redis.js";
+import { REDIS_KEYS, REDIS_TTLS } from "../services/redisService.js";
 
 /**
  * 1. REQUEST OTP
@@ -23,20 +25,26 @@ export const sendOtp = async (req, res) => {
     console.log(`📩 [NEW OTP REQUEST] Email: ${cleanEmail} | IST Time: ${timestamp}`);
 
     // Generate cryptographically secure 6-digit code
-    const otpCode = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpCode = crypto.randomInt(100000, 1000000).toString();
 
-    // Hash the OTP code before storing in database
+    // Hash the OTP code before storing
     const salt = await bcrypt.genSalt(10);
     const otpHash = await bcrypt.hash(otpCode, salt);
 
-    // Remove any previous OTP for this email
-    await Otp.deleteMany({ email: cleanEmail });
-
-    // Save new OTP in MongoDB
-    await Otp.create({
-      email: cleanEmail,
-      otpHash,
-    });
+    // Feature 4: Store OTP hash in Redis with 5-minute TTL (EX 300) and reset fail counter.
+    // Falls back to MongoDB Otp collection automatically if Redis is not connected.
+    if (isRedisReady()) {
+      const pipeline = redis.pipeline();
+      pipeline.set(REDIS_KEYS.otp(cleanEmail), otpHash, "EX", REDIS_TTLS.OTP);
+      pipeline.del(REDIS_KEYS.otpFails(cleanEmail));
+      await pipeline.exec();
+    } else {
+      await Otp.deleteMany({ email: cleanEmail });
+      await Otp.create({
+        email: cleanEmail,
+        otpHash,
+      });
+    }
 
     console.log(`🔑 [DB OTP CODE FOR ${cleanEmail}]: ${otpCode}`);
 
@@ -60,7 +68,11 @@ export const sendOtp = async (req, res) => {
     console.error("Error in sendOtp:", error);
 
     if (cleanEmail) {
-      await Otp.deleteMany({ email: cleanEmail });
+      if (isRedisReady()) {
+        await redis.del(REDIS_KEYS.otp(cleanEmail), REDIS_KEYS.otpFails(cleanEmail));
+      } else {
+        await Otp.deleteMany({ email: cleanEmail });
+      }
     }
 
     return res.status(500).json({ message: error.message || "Failed to process OTP request" });
@@ -79,23 +91,62 @@ export const verifyOtp = async (req, res) => {
     }
 
     const cleanEmail = email.toLowerCase().trim();
+    const MAX_OTP_FAILS = 5;
 
-    // Find OTP record in MongoDB
-    const otpRecord = await Otp.findOne({ email: cleanEmail });
+    // Feature 4: Verify OTP from Redis + enforce 5-attempt brute-force lock.
+    // Falls back to MongoDB Otp model if Redis is unavailable.
+    if (isRedisReady()) {
+      const failsKey = REDIS_KEYS.otpFails(cleanEmail);
+      const otpKey = REDIS_KEYS.otp(cleanEmail);
 
-    if (!otpRecord) {
-      return res.status(400).json({ message: "OTP has expired or is invalid. Please request a new one." });
+      const currentFails = Number((await redis.get(failsKey)) || 0);
+      if (currentFails >= MAX_OTP_FAILS) {
+        return res.status(429).json({
+          message: "Too many wrong OTP attempts. Please request a new verification code.",
+        });
+      }
+
+      const storedHash = await redis.get(otpKey);
+      if (!storedHash) {
+        return res.status(400).json({
+          message: "OTP has expired or is invalid. Please request a new one.",
+        });
+      }
+
+      const isValidOtp = await bcrypt.compare(otp, storedHash);
+      if (!isValidOtp) {
+        const updatedFails = await redis.incr(failsKey);
+        if (updatedFails === 1) {
+          await redis.expire(failsKey, REDIS_TTLS.OTP);
+        }
+        // Burn the OTP immediately after 5 failed guesses to block brute-force attacks
+        if (updatedFails >= MAX_OTP_FAILS) {
+          await redis.del(otpKey);
+          return res.status(429).json({
+            message: "Too many failed attempts. OTP invalidated — please request a new code.",
+          });
+        }
+        return res.status(400).json({
+          message: `Invalid OTP code. ${MAX_OTP_FAILS - updatedFails} attempt(s) remaining.`,
+        });
+      }
+
+      // Single-use cleanup: delete OTP and fail counter after successful verification
+      await redis.del(otpKey, failsKey);
+    } else {
+      const otpRecord = await Otp.findOne({ email: cleanEmail });
+
+      if (!otpRecord) {
+        return res.status(400).json({ message: "OTP has expired or is invalid. Please request a new one." });
+      }
+
+      const isValidOtp = await bcrypt.compare(otp, otpRecord.otpHash);
+      if (!isValidOtp) {
+        return res.status(400).json({ message: "Invalid OTP code. Please check and try again." });
+      }
+
+      await Otp.deleteOne({ _id: otpRecord._id });
     }
-
-    // Compare provided OTP with stored hash
-    const isValidOtp = await bcrypt.compare(otp, otpRecord.otpHash);
-
-    if (!isValidOtp) {
-      return res.status(400).json({ message: "Invalid OTP code. Please check and try again." });
-    }
-
-    // Delete OTP record after successful verification so it can't be reused
-    await Otp.deleteOne({ _id: otpRecord._id });
 
     // Check if user already exists
     let user = await User.findOne({ email: cleanEmail });

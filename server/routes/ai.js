@@ -1,5 +1,6 @@
 import express from "express";
 import { handleAiChat } from "../controllers/aiController.js";
+import { aiRateLimiter } from "../middlewares/rateLimiter.js";
 import jwt from "jsonwebtoken";
 
 const router = express.Router();
@@ -21,7 +22,7 @@ const OptionalVerifyToken = (req, res, next) => {
   next();
 };
 
-// POST /api/ai/chat - Process AI prompts & friend commands
-router.post("/chat", OptionalVerifyToken, handleAiChat);
+// POST /api/ai/chat - Process AI prompts & friend commands (protected by Redis AI rate limiter)
+router.post("/chat", OptionalVerifyToken, aiRateLimiter, handleAiChat);
 
 export default router;

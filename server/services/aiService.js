@@ -1,4 +1,6 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { redis, isRedisReady } from "../config/redis.js";
+import { REDIS_KEYS, REDIS_TTLS } from "./redisService.js";
 
 /**
  * Service to process AI prompts and execute intelligent commands
@@ -108,6 +110,28 @@ export const processAiRequest = async ({ prompt, user, friends = [], activeChatM
     }
 
     const recentMsgs = activeChatMessages.slice(-15);
+    const lastMsg = recentMsgs[recentMsgs.length - 1];
+    const chatRoomId = String(lastMsg?.chatRoomId || user?._id || "active");
+    const lastMsgId = String(lastMsg?._id || lastMsg?.createdAt || recentMsgs.length);
+    const summaryCacheKey = REDIS_KEYS.aiSummary(chatRoomId, lastMsgId, recentMsgs.length);
+
+    // Feature 8: Check Redis for an existing summary of this exact message window (`EX 600` = 10 mins)
+    // so repeated "Summarize chat" clicks return instantly without burning Gemini quota.
+    if (isRedisReady()) {
+      try {
+        const cachedSummary = await redis.get(summaryCacheKey);
+        if (cachedSummary) {
+          return {
+            reply: cachedSummary,
+            action: "NONE",
+            cached: true,
+          };
+        }
+      } catch (err) {
+        console.warn("⚠️ Redis AI summary read error:", err.message);
+      }
+    }
+
     const formattedChat = recentMsgs
       .map((m) => {
         const senderName = typeof m.sender === "object" ? m.sender.username : "User";
@@ -117,11 +141,28 @@ export const processAiRequest = async ({ prompt, user, friends = [], activeChatM
 
     const summaryPrompt = `Summarize the following recent conversation concisely in 2-3 bullet points:\n\n${formattedChat}`;
 
-    return await queryGeminiOrFallback({
+    const aiResponse = await queryGeminiOrFallback({
       prompt: summaryPrompt,
       systemInstruction: "You are Arthur AI, a helpful chat summarizer. Summarize concisely with key highlights.",
       fallbackReply: `**Chat Summary (Recent ${recentMsgs.length} messages):**\n• The conversation features active discussion between participants.\n• ${recentMsgs.length} total messages exchanged in this session.`,
     });
+
+    // Cache valid Gemini summary responses for 10 minutes (skip caching error/fallback banners)
+    const hasApiKey = Boolean(process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim());
+    if (
+      isRedisReady() &&
+      hasApiKey &&
+      aiResponse?.reply &&
+      !aiResponse.reply.startsWith("⚠️")
+    ) {
+      try {
+        await redis.set(summaryCacheKey, aiResponse.reply, "EX", REDIS_TTLS.AI_SUMMARY);
+      } catch (err) {
+        console.warn("⚠️ Redis AI summary write error:", err.message);
+      }
+    }
+
+    return aiResponse;
   }
 
   // 5. Default General Q&A / Conversation (Gemini API)
