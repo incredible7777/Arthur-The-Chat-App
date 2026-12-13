@@ -15,7 +15,7 @@ const router = express.Router();
 // Admin Auth Route
 router.post("/login", adminLogin);
 
-// Admin Management Routes
+// Admin Management   Routes
 router.get("/stats", getAdminStats);
 router.get("/users", getAllUsers);
 router.post("/ban/:userId", toggleBanUser);
