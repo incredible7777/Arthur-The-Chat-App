@@ -49,14 +49,19 @@ export const adminLogin = async (req, res) => {
  */
 export const getAdminStats = async (req, res) => {
   try {
-    const totalUsers = await User.countDocuments();
-    const onlineUsersCount = await User.countDocuments({ isOnline: true });
-    const totalMessages = await ChatMessage.countDocuments();
-    const pendingReports = await Report.countDocuments({ status: "pending" });
+    const [totalUsers, onlineUsersCount, bannedUsersCount, totalMessages, pendingReports] =
+      await Promise.all([
+        User.countDocuments(),
+        User.countDocuments({ isOnline: true, isBanned: { $ne: true } }),
+        User.countDocuments({ isBanned: true }),
+        ChatMessage.countDocuments(),
+        Report.countDocuments({ status: "pending" }),
+      ]);
 
     res.status(200).json({
       totalUsers,
       onlineUsers: onlineUsersCount,
+      bannedUsers: bannedUsersCount,
       totalMessages,
       pendingReports,
     });
@@ -93,8 +98,20 @@ export const toggleBanUser = async (req, res) => {
     }
 
     user.isBanned = !user.isBanned;
-    if (user.isBanned) user.isOnline = false;
+    if (user.isBanned) {
+      user.isOnline = false;
+      user.bannedAt = new Date();
+    } else {
+      user.bannedAt = null;
+    }
     await user.save();
+
+    if (user.isBanned) {
+      const disconnectBannedUser = req.app.get("disconnectBannedUser");
+      if (disconnectBannedUser) {
+        await disconnectBannedUser(user);
+      }
+    }
 
     res.status(200).json({
       success: true,

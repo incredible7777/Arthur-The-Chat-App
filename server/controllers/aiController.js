@@ -21,6 +21,12 @@ export const handleAiChat = async (req, res) => {
         console.warn("User lookup warning:", e.message);
       }
     }
+    if (currentUser?.isBanned) {
+      return res.status(403).json({
+        banned: true,
+        message: "Your account has been banned by an administrator.",
+      });
+    }
     // Pass data into the AI Service
     const result = await processAiRequest({
       prompt,

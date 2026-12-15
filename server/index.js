@@ -19,6 +19,7 @@ import {
   removeUserSocket,
   getUserSocketIds,
   refreshUserSocketTTL,
+  clearAllUserSockets,
   setTypingState,
   clearTypingState,
 } from "./services/redisService.js";
@@ -98,6 +99,35 @@ const emitToUser = async (targetUserId, eventName, payload) => {
     io.to(sockId).emit(eventName, payload);
   });
 };
+
+// Expose immediate ban kick handler to adminController via Express app context
+app.set("disconnectBannedUser", async (bannedUser) => {
+  if (!bannedUser?._id) return;
+  const uid = String(bannedUser._id);
+  const targetSockets = await getUserSocketIds(uid);
+
+  targetSockets.forEach((sockId) => {
+    io.to(sockId).emit("accountBanned", {
+      message: "Your account has been banned by an administrator.",
+    });
+  });
+
+  setTimeout(() => {
+    targetSockets.forEach((sockId) => {
+      io.in(sockId).disconnectSockets(true);
+    });
+  }, 150);
+
+  await clearAllUserSockets(uid);
+
+  if (Array.isArray(bannedUser.friends) && bannedUser.friends.length > 0) {
+    await Promise.all(
+      bannedUser.friends.map((friendId) =>
+        emitToUser(friendId, "friendOffline", { userId: bannedUser._id })
+      )
+    );
+  }
+});
 
 // Start BullMQ background worker for Time-Capsules & 24h Guest Auto-Cleanup
 initArthurQueue({ emitToUser });

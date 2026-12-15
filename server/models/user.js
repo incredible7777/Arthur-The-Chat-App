@@ -33,6 +33,10 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    bannedAt: {
+      type: Date,
+      default: null,
+    },
     isOnline: {
       type: Boolean,
       default: false,

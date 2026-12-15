@@ -22,6 +22,15 @@ export const sendOtp = async (req, res) => {
     }
 
     cleanEmail = email.toLowerCase().trim();
+
+    const existingUser = await User.findOne({ email: cleanEmail }).select("isBanned").lean();
+    if (existingUser?.isBanned) {
+      return res.status(403).json({
+        banned: true,
+        message: "Your account has been banned by an administrator. Contact an admin to unban it.",
+      });
+    }
+
     const timestamp = new Date().toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" });
     console.log(`📩 [NEW OTP REQUEST] Email: ${cleanEmail} | IST Time: ${timestamp}`);
 
@@ -151,6 +160,13 @@ export const verifyOtp = async (req, res) => {
 
     // Check if user already exists
     let user = await User.findOne({ email: cleanEmail });
+
+    if (user?.isBanned) {
+      return res.status(403).json({
+        banned: true,
+        message: "Your account has been banned by an administrator. Contact an admin to unban it.",
+      });
+    }
 
     const adminEmail = (process.env.ADMIN_EMAIL || "incredible.a77@gmail.com").toLowerCase().trim();
     const isOwnerAdmin = cleanEmail === adminEmail;

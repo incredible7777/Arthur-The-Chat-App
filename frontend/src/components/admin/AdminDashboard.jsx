@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { BarChart3, Users, UserCheck, AlertTriangle, MessageSquare, Trash2, Ban, Link, Unlink, LogOut, Key, ArrowRight } from "lucide-react";
+import { BarChart3, Users, UserCheck, AlertTriangle, MessageSquare, Trash2, Ban, Link, Unlink, LogOut, Key, ArrowRight, Search, RotateCcw } from "lucide-react";
 import Brand from "../Brand";
 import AuthLayout from "../accounts/AuthLayout";
 import API from "../../services/api";
@@ -11,11 +11,13 @@ const AdminDashboard = () => {
   const [adminKey, setAdminKey] = useState("");
   const [loginError, setLoginError] = useState("");
 
-  const [activeTab, setActiveTab] = useState("overview"); // "overview", "users", "friendships", "reports"
-  const [stats, setStats] = useState({ totalUsers: 0, onlineUsers: 0, totalMessages: 0, pendingReports: 0 });
+  const [activeTab, setActiveTab] = useState("overview"); // "overview", "users", "banned", "friendships", "reports"
+  const [stats, setStats] = useState({ totalUsers: 0, onlineUsers: 0, bannedUsers: 0, totalMessages: 0, pendingReports: 0 });
   const [users, setUsers] = useState([]);
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [userFilter, setUserFilter] = useState("all"); // "all", "active", "banned", "guest"
+  const [userSearch, setUserSearch] = useState("");
 
   // Friendship link state
   const [userA, setUserA] = useState("");
@@ -148,9 +150,28 @@ const AdminDashboard = () => {
     );
   }
 
+  const bannedUsersList = users.filter((u) => u.isBanned);
+
+  const filteredUsers = users.filter((u) => {
+    const matchesFilter =
+      userFilter === "all" ||
+      (userFilter === "banned" && u.isBanned) ||
+      (userFilter === "active" && !u.isBanned) ||
+      (userFilter === "guest" && u.isGuest);
+
+    const query = userSearch.trim().toLowerCase();
+    const matchesSearch =
+      !query ||
+      u.username?.toLowerCase().includes(query) ||
+      u.email?.toLowerCase().includes(query);
+
+    return matchesFilter && matchesSearch;
+  });
+
   const tabs = [
     ["overview", "Overview", BarChart3],
     ["users", "Users", Users],
+    ["banned", `Banned (${bannedUsersList.length})`, Ban],
     ["friendships", "Friendships", Link],
     ["reports", "Reports", AlertTriangle],
   ];
@@ -239,10 +260,13 @@ const AdminDashboard = () => {
             {/* Quick Actions Card */}
             <div className="p-6 bg-ivory rounded-lg border border-line space-y-3">
               <h3 className="text-sm font-bold text-ink">Quick actions</h3>
-              <p className="text-sm text-muted">Review accounts and manage connections between people.</p>
+              <p className="text-sm text-muted">Review accounts, manage banned users, and inspect connections.</p>
               <div className="flex flex-wrap gap-3 pt-2">
                 <button onClick={() => setActiveTab("users")} className="px-4 py-2 bg-accent hover:bg-accent-dark text-ivory rounded-lg text-sm font-semibold">
                   Manage users
+                </button>
+                <button onClick={() => setActiveTab("banned")} className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-red-700 rounded-lg text-sm font-semibold border border-rose-500/30">
+                  Review banned ({stats.bannedUsers ?? bannedUsersList.length})
                 </button>
                 <button onClick={() => setActiveTab("friendships")} className="px-4 py-2 bg-surface hover:bg-accent-light text-ink rounded-lg text-sm font-semibold border border-line">
                   Manage friendships
@@ -255,9 +279,37 @@ const AdminDashboard = () => {
         {/* USERS MANAGEMENT TAB */}
         {activeTab === "users" && (
           <div className="bg-ivory rounded-lg border border-line overflow-hidden">
-            <div className="p-4 border-b border-line flex items-center justify-between">
-              <h3 className="text-sm font-bold text-ink">All accounts</h3>
-              <span className="text-sm text-muted">Total: {users.length} Users</span>
+            <div className="p-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  ["all", `All (${users.length})`],
+                  ["active", `Active (${users.length - bannedUsersList.length})`],
+                  ["banned", `Banned (${bannedUsersList.length})`],
+                  ["guest", `Guest (${users.filter((u) => u.isGuest).length})`],
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setUserFilter(key)}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                      userFilter === key
+                        ? "bg-ink text-ivory border-ink"
+                        : "bg-surface text-muted border-line hover:text-ink"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search user or email..."
+                  className="w-full pl-9 pr-3 py-1.5 text-sm field rounded-lg"
+                />
+              </div>
             </div>
 
             <div className="overflow-x-auto">
@@ -272,7 +324,13 @@ const AdminDashboard = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {users.map((u) => (
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-muted">
+                        No users match the current filter.
+                      </td>
+                    </tr>
+                  ) : filteredUsers.map((u) => (
                     <tr key={u._id} className="hover:bg-surface transition-colors">
                       <td className="p-3.5 flex items-center gap-3">
                         <img src={u.avatar} alt="avatar" className="w-8 h-8 rounded-full border border-line" />
@@ -294,9 +352,16 @@ const AdminDashboard = () => {
                       </td>
                       <td className="p-3.5">
                         {u.isBanned ? (
-                          <span className="px-2 py-0.5 rounded text-xs bg-rose-500/10 text-red-700 border border-rose-500/20 font-semibold">
-                            Banned
-                          </span>
+                          <div className="space-y-0.5">
+                            <span className="inline-block px-2 py-0.5 rounded text-xs bg-rose-500/10 text-red-700 border border-rose-500/20 font-semibold">
+                              Banned
+                            </span>
+                            {u.bannedAt && (
+                              <p className="text-[11px] text-muted">
+                                {new Date(u.bannedAt).toLocaleDateString()}
+                              </p>
+                            )}
+                          </div>
                         ) : u.isOnline ? (
                           <span className="text-success font-medium flex items-center gap-1">
                             <span className="w-2 h-2 rounded-full bg-success animate-pulse" /> Online
@@ -311,13 +376,14 @@ const AdminDashboard = () => {
                       <td className="p-3.5 flex items-center gap-2">
                         <button
                           onClick={() => handleToggleBan(u._id)}
+                          title={u.isBanned ? "Unban and restore user access from where they left off" : "Ban user and disconnect active sessions"}
                           className={`px-3 py-1 rounded-lg text-sm font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
                             u.isBanned
                               ? "bg-success-light text-success border border-success/30 hover:bg-success-light"
                               : "bg-amber-600/20 text-amber-800 border border-amber-500/30 hover:bg-amber-600/30"
                           }`}
                         >
-                          <Ban className="w-3.5 h-3.5" />
+                          {u.isBanned ? <RotateCcw className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
                           {u.isBanned ? "Unban" : "Ban"}
                         </button>
 
@@ -333,6 +399,81 @@ const AdminDashboard = () => {
                 </tbody>
               </table>
             </div>
+          </div>
+        )}
+
+        {/* BANNED ACCOUNTS REVIEW TAB */}
+        {activeTab === "banned" && (
+          <div className="bg-ivory rounded-lg border border-line overflow-hidden">
+            <div className="p-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-ink">Banned accounts review</h3>
+                <p className="text-xs text-muted">
+                  Banned users are blocked from signing in or messaging. Unbanning restores their friends, rooms, and chats from where they left off.
+                </p>
+              </div>
+              <span className="text-sm font-semibold text-red-700">
+                {bannedUsersList.length} Banned
+              </span>
+            </div>
+
+            {bannedUsersList.length === 0 ? (
+              <div className="p-10 text-center text-sm text-muted">
+                No banned accounts right now.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="bg-paper text-muted border-b border-line">
+                      <th className="p-3.5">User</th>
+                      <th className="p-3.5">Type</th>
+                      <th className="p-3.5">Banned On</th>
+                      <th className="p-3.5">Preserved State</th>
+                      <th className="p-3.5">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {bannedUsersList.map((u) => (
+                      <tr key={u._id} className="hover:bg-surface transition-colors">
+                        <td className="p-3.5 flex items-center gap-3">
+                          <img src={u.avatar} alt="avatar" className="w-8 h-8 rounded-full border border-line" />
+                          <div>
+                            <p className="font-semibold text-ink truncate">{u.username}</p>
+                            <p className="text-xs text-muted truncate">{u.email || "Guest Account"}</p>
+                          </div>
+                        </td>
+                        <td className="p-3.5">
+                          <span className="px-2 py-0.5 rounded text-xs bg-rose-500/10 text-red-700 border border-rose-500/20 font-medium">
+                            {u.isGuest ? "Guest" : "Verified User"}
+                          </span>
+                        </td>
+                        <td className="p-3.5 text-xs text-muted">
+                          {u.bannedAt ? new Date(u.bannedAt).toLocaleString() : "Banned"}
+                        </td>
+                        <td className="p-3.5 text-xs font-medium text-ink">
+                          {u.friends ? u.friends.length : 0} Friends preserved
+                        </td>
+                        <td className="p-3.5 flex items-center gap-2">
+                          <button
+                            onClick={() => handleToggleBan(u._id)}
+                            className="px-3 py-1 rounded-lg text-sm font-semibold flex items-center gap-1.5 cursor-pointer bg-success-light text-success border border-success/30 hover:opacity-90 transition-opacity"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" /> Unban & Restore
+                          </button>
+                          <button
+                            onClick={() => handleDeleteUser(u._id, u.username)}
+                            className="px-3 py-1 rounded-lg text-sm font-semibold bg-rose-50 text-red-700 border border-rose-500/30 hover:bg-rose-100 transition-colors cursor-pointer flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
@@ -451,10 +592,14 @@ const AdminDashboard = () => {
 
                     <button
                       onClick={() => handleToggleBan(r.reportedUser?._id)}
-                      className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-red-700 border border-rose-500/30 rounded-lg text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+                      className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5 border ${
+                        r.reportedUser?.isBanned
+                          ? "bg-success-light text-success border-success/30 hover:opacity-90"
+                          : "bg-rose-50 hover:bg-rose-100 text-red-700 border-rose-500/30"
+                      }`}
                     >
-                      <Ban className="w-3.5 h-3.5" />
-                      {r.reportedUser?.isBanned ? "User Banned" : "Ban Reported User"}
+                      {r.reportedUser?.isBanned ? <RotateCcw className="w-3.5 h-3.5" /> : <Ban className="w-3.5 h-3.5" />}
+                      {r.reportedUser?.isBanned ? "Unban User" : "Ban Reported User"}
                     </button>
                   </div>
                 ))

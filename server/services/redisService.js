@@ -157,6 +157,26 @@ export const refreshUserSocketTTL = async (userId, socketId) => {
   }
 };
 
+/**
+ * Removes all tracked socket IDs and online presence for a user (e.g., on admin ban).
+ */
+export const clearAllUserSockets = async (userId) => {
+  const uid = String(userId);
+
+  if (isRedisReady()) {
+    try {
+      const pipeline = redis.pipeline();
+      pipeline.del(REDIS_KEYS.userSockets(uid));
+      pipeline.srem(REDIS_KEYS.onlineUsers(), uid);
+      await pipeline.exec();
+    } catch (err) {
+      console.warn("⚠️ Redis clearAllUserSockets fallback:", err.message);
+    }
+  }
+
+  fallbackOnlineUsers.delete(uid);
+};
+
 /* ============================================================================
  * FEATURE 5: O(1) UNREAD MESSAGE COUNTERS (Redis Hash)
  * ========================================================================== */

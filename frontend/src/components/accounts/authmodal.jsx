@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { ArrowRight, UserRoundCheck, Loader2, Mail, UserRound } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 import OtpVerify from "./otpverify";
@@ -13,6 +13,14 @@ const AuthModal = () => {
   const [loading, setLoading] = useState(false);
   const [guestLoading, setGuestLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const banNotice = sessionStorage.getItem("banNotice");
+    if (banNotice) {
+      setError(banNotice);
+      sessionStorage.removeItem("banNotice");
+    }
+  }, []);
 
   // Handle requesting OTP email
   const handleSendOtp = async (e) => {

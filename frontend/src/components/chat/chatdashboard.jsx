@@ -172,6 +172,13 @@ const ChatDashboard = () => {
       logout();
     });
 
+    // Real-time Admin Ban kick 🚫
+    socket.on("accountBanned", ({ message }) => {
+      const banMsg = message || "Your account has been banned by an administrator.";
+      sessionStorage.setItem("banNotice", banMsg);
+      logout();
+    });
+
     return () => {
       socket.off("getMessage");
       socket.off("messagesSeen");
@@ -184,6 +191,7 @@ const ChatDashboard = () => {
       socket.off("friendOffline");
       socket.off("scheduledMessageDelivered");
       socket.off("guestExpired");
+      socket.off("accountBanned");
     };
   }, [activeRoom, activeChat, logout]);
 
