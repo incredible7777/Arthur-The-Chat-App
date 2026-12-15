@@ -1,4 +1,6 @@
 .auth-layout {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: 47% 1fr;
   min-height: 100vh;
@@ -13,13 +15,20 @@
   padding-right: 9vw;
 }
 .auth-backdrop {
-  /* Blend the artwork into the form's gutter, keeping the logo fully opaque. */
   --fade: black 66%, rgb(0 0 0 / 97%) 70%, rgb(0 0 0 / 86%) 75%,
     rgb(0 0 0 / 50%) 83%, rgb(0 0 0 / 14%) 91%, rgb(0 0 0 / 3%) 96%, transparent;
   position: absolute;
-  inset: 0 -4vw 0 0;
+  grid-area: 1 / 1 / 2 / -1;
+  inset: 0;
+  z-index: -1;
   overflow: hidden;
   pointer-events: none;
+  background: theme("colors.paper");
+}
+.auth-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: 0 49% 0 0;
   background: radial-gradient(ellipse at 50% 35%, #323238, #1b1b1f 56%, #101013);
   mask-image: radial-gradient(ellipse 100% 155% at 0 45%, var(--fade));
 }
@@ -28,7 +37,9 @@
   bottom: -3%;
   width: 100%;
   height: 48%;
-  color: rgb(238 225 203 / 32%);
+  /* One continuous stroke reads light on graphite and dark on beige. */
+  mix-blend-mode: difference;
+  color: rgb(245 235 219 / 30%);
   stroke-width: .85;
   mask-image: linear-gradient(to bottom, transparent, black 50%, transparent);
 }
@@ -146,7 +157,8 @@
     inset: 0 0 clamp(-36px, -4svh, -20px);
     mask-image: radial-gradient(ellipse 115% 100% at 50% 0, var(--fade));
   }
-  .auth-contours { height: 75%; bottom: -5%; }
+  .auth-backdrop::before { inset: 0; mask-image: none; }
+  .auth-contours { width: 200%; height: 75%; bottom: -5%; }
   .auth-identity .brand {
     flex-direction: row;
     gap: 15px;
