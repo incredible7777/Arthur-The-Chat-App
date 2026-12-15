@@ -9,6 +9,8 @@
   position: relative;
   display: grid;
   place-items: center;
+  /* Center the brand in the graphite area, excluding the fade. */
+  padding-right: 9vw;
 }
 .auth-backdrop {
   /* Blend the artwork into the form's gutter, keeping the logo fully opaque. */
@@ -136,7 +138,10 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
   }
-  .auth-identity { height: clamp(130px, 24svh, 250px); }
+  .auth-identity {
+    height: clamp(130px, 24svh, 250px);
+    padding-right: 0;
+  }
   .auth-backdrop {
     inset: 0 0 clamp(-36px, -4svh, -20px);
     mask-image: radial-gradient(ellipse 115% 100% at 50% 0, var(--fade));
