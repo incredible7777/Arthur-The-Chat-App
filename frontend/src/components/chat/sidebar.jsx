@@ -1,211 +1,150 @@
 import React, { useState } from "react";
-import { LogOut, UserPlus, Users, Bell, Check, UserCheck, UserMinus, ShieldAlert, Settings, Bot } from "lucide-react";
+import { Check, Inbox, LogOut, Search, Settings, ShieldCheck, UserMinus, UserPlus, Users, X } from "lucide-react";
+import { AssistantButton } from "./ArthurAI";
+import Brand from "../Brand";
 
-const Sidebar = ({
-  user,
-  friends,
-  friendRequests,
-  activeChat,
-  typingUsers = {},
-  unreadCounts = {},
-  onSelectChat,
-  onAcceptRequest,
-  onRemoveFriend,
-  onOpenAddFriend,
-  onOpenProfile,
-  onLogout,
-  onToggleAi,
-}) => {
-  const [tab, setTab] = useState("friends"); // "friends" or "requests"
+function Avatar({ person }) {
+  return (
+    <span className="relative shrink-0">
+      <img src={person.avatar} alt="" className="size-11 rounded-full bg-surface object-cover" />
+      <span className={`absolute bottom-0 right-0 size-3 rounded-full border-2 border-ivory ${person.isOnline ? "bg-emerald-500" : "bg-outline"}`} />
+    </span>
+  );
+}
+
+export default function Sidebar({
+  user, friends, friendRequests, activeChat, typingUsers = {}, unreadCounts = {},
+  onSelectChat, onAcceptRequest, onRemoveFriend, onOpenAddFriend, onOpenProfile,
+  onLogout, onToggleAi, isAiOpen,
+}) {
+  const [tab, setTab] = useState("friends");
+  const [query, setQuery] = useState("");
+  const visibleFriends = friends.filter((friend) =>
+    friend.username.toLowerCase().includes(query.trim().toLowerCase())
+  );
 
   return (
-    <div className="w-full md:w-80 h-full flex flex-col bg-[#121722] border-r border-[#1E2638]">
-      
-      {/* Top Profile Header */}
-      <div className="p-4 border-b border-[#1E2638] flex items-center justify-between">
-        <div
-          onClick={onOpenProfile}
-          title="Click to view & edit My Profile"
-          className="flex items-center gap-3 cursor-pointer group p-1 -ml-1 rounded-xl hover:bg-[#1A2232] transition-colors"
-        >
-          <div className="relative flex-shrink-0">
-            <img src={user?.avatar} alt={user?.username} className="w-10 h-10 rounded-full border border-slate-700 group-hover:border-blue-500 transition-colors object-cover" />
-            <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-[#121722] rounded-full" />
-          </div>
-          <div className="overflow-hidden">
-            <h3 className="text-sm font-semibold text-white truncate flex items-center gap-1.5 group-hover:text-blue-400 transition-colors">
-              {user?.username}
-              {user?.isGuest && (
-                <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 font-medium border border-amber-500/20">
-                  Guest
-                </span>
-              )}
-            </h3>
-            <p className="text-xs text-slate-400 truncate">{user?.email || "Guest Account"}</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1">
-          {/* Settings / Profile Button */}
-          <button
-            onClick={onOpenProfile}
-            title="My Profile & Settings"
-            className="p-2 text-slate-400 hover:text-blue-400 rounded-lg hover:bg-blue-500/10 transition-colors cursor-pointer"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-
-          {/* Admin Portal Shortcut Button */}
-          <a
-            href="/admin"
-            title="Admin Command Center"
-            className="p-2 text-slate-400 hover:text-amber-400 rounded-lg hover:bg-amber-500/10 transition-colors cursor-pointer"
-          >
-            <ShieldAlert className="w-4 h-4" />
-          </a>
-
-          <button
-            onClick={onLogout}
-            title="Logout"
-            className="p-2 text-slate-400 hover:text-rose-400 rounded-lg hover:bg-slate-800/50 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="flex items-center justify-between p-2 border-b border-[#1E2638] gap-1 bg-[#0E131F]">
-        <button
-          onClick={() => setTab("friends")}
-          className={`flex-1 py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-            tab === "friends" ? "bg-blue-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" /> Friends ({friends.length})
-        </button>
-
-        <button
-          onClick={() => setTab("requests")}
-          className={`relative flex-1 py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-            tab === "requests" ? "bg-blue-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <Bell className="w-3.5 h-3.5" /> Requests
-          {friendRequests.length > 0 && (
-            <span className="w-4 h-4 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-              {friendRequests.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={onOpenAddFriend}
-          title="Add Friend"
-          className="p-2 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 rounded-lg border border-blue-500/20 transition-colors cursor-pointer"
-        >
-          <UserPlus className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {/* List Area */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-        {tab === "friends" ? (
-          friends.length === 0 ? (
-            <div className="text-center py-10 px-4 text-slate-500 space-y-2">
-              <UserCheck className="w-7 h-7 mx-auto text-slate-600" />
-              <p className="text-xs">No friends added yet.<br />Click the + button to search users!</p>
+    <aside className="flex h-full w-full flex-col border-r border-line bg-ivory">
+      <header className="flex items-center justify-between bg-ink px-5 py-4">
+        <Brand />
+        <div className="flex items-center gap-2">
+          {!activeChat && (
+            <div className="md:hidden">
+              <AssistantButton onClick={onToggleAi} isOpen={isAiOpen} />
             </div>
-          ) : (
-            friends.map((f) => {
-              const isSelected = activeChat?._id === f._id;
-              const isFriendTyping = typingUsers[f._id] || typingUsers[String(f._id)];
-              const unreadCount = unreadCounts[f._id] || unreadCounts[String(f._id)] || 0;
+          )}
+          <button className="icon-button bg-ivory/10 text-ivory hover:bg-ivory/20 hover:text-ivory" title="Add friend" onClick={onOpenAddFriend}>
+            <UserPlus size={19} />
+          </button>
+        </div>
+      </header>
 
-              return (
-                <div
-                  key={f._id}
-                  onClick={() => onSelectChat(f)}
-                  className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-colors group ${
-                    isSelected ? "bg-blue-600/20 border border-blue-500/30 text-white" : "hover:bg-[#1A2232] text-slate-300"
-                  }`}
+      <nav className="flex gap-6 border-b border-line px-5" aria-label="Contacts">
+        {["friends", "requests"].map((key) => (
+          <button
+            key={key}
+            onClick={() => setTab(key)}
+            aria-pressed={tab === key}
+            className={`flex gap-2 items-center border-b-2 py-3 text-sm font-semibold ${tab === key ? "border-accent text-accent-dark" : "border-transparent text-muted hover:text-ink"}`}
+          >
+            {key === "friends" ? (
+              <>Friends <span className="text-xs">{friends.length}</span></>
+            ) : (
+              <>Requests {friendRequests.length > 0 && (
+                <span className="rounded-full bg-accent px-1.5 text-xs text-ivory">{friendRequests.length}</span>
+              )}</>
+            )}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "friends" && friends.length > 0 && (
+        <div className="mx-4 mt-4 flex items-center gap-2.5 rounded-lg bg-surface px-3 text-muted focus-within:ring-1 focus-within:ring-accent">
+          <Search size={17} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="min-w-0 flex-1 bg-transparent py-3 text-sm text-ink outline-none"
+            placeholder="Search friends"
+            aria-label="Search friends"
+          />
+          {query && <button aria-label="Clear search" onClick={() => setQuery("")}><X size={16} /></button>}
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+        {tab === "friends" ? (
+          visibleFriends.length === 0 ? (
+            <div className="px-3 py-12 text-center text-sm text-muted">
+              <Users size={26} className="mx-auto mb-3 text-success" />
+              {query ? "No friends found." : "Your friends will appear here."}
+              <button onClick={onOpenAddFriend} className="mx-auto mt-4 flex items-center gap-2 font-semibold text-accent-dark">
+                <UserPlus size={16} /> Add a friend
+              </button>
+            </div>
+          ) : visibleFriends.map((friend) => {
+            const selected = activeChat?._id === friend._id;
+            const count = unreadCounts[friend._id] || 0;
+            return (
+              <div key={friend._id} className={`group flex items-center rounded-lg pr-2 ${selected ? "bg-accent-light" : "hover:bg-surface"}`}>
+                <button
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-3.5 text-left"
+                  onClick={() => onSelectChat(friend)}
+                  aria-current={selected}
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="relative flex-shrink-0">
-                      <img src={f.avatar} alt={f.username} className="w-9 h-9 rounded-full border border-slate-700" />
-                      <span
-                        className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#121722] ${
-                          isFriendTyping
-                            ? "bg-blue-500 animate-ping"
-                            : f.isOnline
-                            ? "bg-emerald-500"
-                            : "bg-slate-600"
-                        }`}
-                      />
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-semibold text-white truncate">{f.username}</h4>
-                      <p className="text-[11px] text-slate-400 truncate">
-                        {isFriendTyping ? (
-                          <span className="text-blue-400 font-medium animate-pulse">typing...</span>
-                        ) : f.isOnline ? (
-                          <span className="text-emerald-400 font-medium">Online</span>
-                        ) : (
-                          "Offline"
-                        )}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Unread Message Badge Pill */}
-                  {!isSelected && unreadCount > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white font-bold text-[10px] shadow-sm ml-2 flex-shrink-0">
-                      {unreadCount >= 6 ? "5+ new msgs" : `${unreadCount} new msg${unreadCount > 1 ? "s" : ""}`}
+                  <Avatar person={friend} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-semibold">{friend.username}</span>
+                    <span className="text-[13px] text-muted">
+                      {typingUsers[friend._id] ? <span className="text-accent-dark">Typing…</span> :
+                        friend.isOnline ? <span className="text-success">Online</span> : "Offline"}
+                    </span>
+                  </span>
+                  {!selected && count > 0 && (
+                    <span className="rounded-full bg-accent px-2 py-1 text-xs font-semibold text-ivory" aria-label={`${count} unread messages`}>
+                      {count > 99 ? "99+" : count}
                     </span>
                   )}
-
-                  {/* Remove Friend Action */}
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (window.confirm(`Unfriend ${f.username}?`)) {
-                        onRemoveFriend(f._id);
-                      }
-                    }}
-                    title="Remove Friend"
-                    className="opacity-0 group-hover:opacity-100 p-1.5 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-all cursor-pointer ml-1"
-                  >
-                    <UserMinus className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              );
-            })
-          )
-        ) : (
-          friendRequests.length === 0 ? (
-            <div className="text-center py-10 text-xs text-slate-500">No pending friend requests.</div>
-          ) : (
-            friendRequests.map((req) => (
-              <div key={req._id} className="flex items-center justify-between p-2.5 rounded-xl bg-[#171E2C] border border-[#232D42]">
-                <div className="flex items-center gap-2.5">
-                  <img src={req.sender.avatar} alt={req.sender.username} className="w-8 h-8 rounded-full" />
-                  <span className="text-xs font-medium text-white truncate">{req.sender.username}</span>
-                </div>
+                </button>
                 <button
-                  onClick={() => onAcceptRequest(req.sender._id)}
-                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-xs font-medium flex items-center gap-1 shadow-sm cursor-pointer"
+                  title={`Remove ${friend.username} from friends`}
+                  onClick={() => {
+                    if (window.confirm(`Unfriend ${friend.username}?`)) onRemoveFriend(friend._id);
+                  }}
+                  className="icon-button md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                 >
-                  <Check className="w-3.5 h-3.5" /> Accept
+                  <UserMinus size={16} />
                 </button>
               </div>
-            ))
-          )
-        )}
+            );
+          })
+        ) : friendRequests.length === 0 ? (
+          <div className="py-12 text-center text-sm text-muted">
+            <Inbox size={26} className="mx-auto mb-3 text-success" /> No pending requests.
+          </div>
+        ) : friendRequests.map(({ _id, sender }) => sender && (
+          <div key={_id} className="flex items-center gap-3 p-3">
+            <img src={sender.avatar} alt="" className="size-10 rounded-full bg-surface object-cover" />
+            <span className="flex-1 truncate text-sm font-semibold">{sender.username}</span>
+            <button onClick={() => onAcceptRequest(sender._id)} className="action action-primary px-3 py-2">
+              <Check size={15} /> Accept
+            </button>
+          </div>
+        ))}
       </div>
 
-    </div>
+      <footer className="flex items-center border-t border-line p-4">
+        <button onClick={onOpenProfile} className="flex min-w-0 flex-1 items-center gap-3 text-left" title="My profile">
+          <img src={user.avatar} alt="" className="size-10 rounded-full bg-surface object-cover" />
+          <span className="min-w-0">
+            <span className="block truncate text-sm font-semibold">{user.username}</span>
+            <span className="block truncate text-xs text-muted">{user.isGuest ? "Guest account" : user.email}</span>
+          </span>
+        </button>
+        <button className="icon-button" title="Profile settings" onClick={onOpenProfile}><Settings size={17} /></button>
+        <a className="icon-button" title="Admin" href="/admin"><ShieldCheck size={18} /></a>
+        <button className="icon-button" title="Sign out" onClick={onLogout}><LogOut size={17} /></button>
+      </footer>
+    </aside>
   );
-};
-
-export default Sidebar;
+}

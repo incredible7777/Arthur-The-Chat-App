@@ -395,9 +395,9 @@ const ChatDashboard = () => {
   };
 
   return (
-    <div className="fixed inset-0 w-full h-[100dvh] flex overflow-hidden bg-[#0B0E14]">
+    <div className="fixed inset-0 w-full h-[100dvh] flex overflow-hidden bg-paper">
       {/* Sidebar */}
-      <div className={`w-full md:w-80 h-full ${activeChat ? "hidden md:flex" : "flex"}`}>
+      <div className={`w-full md:w-80 lg:w-[350px] shrink-0 h-full ${activeChat ? "hidden md:flex" : "flex"}`}>
         <Sidebar
           user={user}
           friends={friends}
@@ -411,12 +411,13 @@ const ChatDashboard = () => {
           onOpenAddFriend={() => setShowAddFriend(true)}
           onOpenProfile={() => setProfileModalData({ targetUser: user, isSelf: true })}
           onLogout={logout}
+          isAiOpen={isAiOpen}
           onToggleAi={() => setIsAiOpen((prev) => !prev)}
         />
       </div>
 
       {/* Chat Area */}
-      <div className={`w-full md:flex-1 h-full ${activeChat ? "flex" : "hidden md:flex"}`}>
+      <div className={`min-w-0 w-full md:flex-1 h-full ${activeChat ? "flex" : "hidden md:flex"}`}>
         <ChatArea
           currentUser={user}
           activeChat={activeChat}
@@ -431,6 +432,7 @@ const ChatDashboard = () => {
           onTogglePinMessage={handleTogglePinMessage}
           onToggleReaction={handleToggleReaction}
           onBack={handleBackToContacts}
+          onOpenAddFriend={() => setShowAddFriend(true)}
           onReportUser={(targetUser) => setReportModalUser(targetUser)}
           onOpenFriendProfile={(friendUser) => setProfileModalData({ targetUser: friendUser, isSelf: false })}
           onToggleAi={() => setIsAiOpen((prev) => !prev)}
@@ -454,14 +456,14 @@ const ChatDashboard = () => {
         />
       )}
 
-      {/* Floating / Top-Right AI Chatbot Widget 🤖 */}
+      {/* Assistant panel */}
       <AiChatWidget
         currentUser={user}
         friends={friends}
         activeChatMessages={messages}
         onRefreshFriends={fetchData}
         isOpen={isAiOpen}
-        onToggle={() => setIsAiOpen((prev) => !prev)}
+        onToggle={setIsAiOpen}
         hasActiveChat={Boolean(activeChat)}
       />
     </div>

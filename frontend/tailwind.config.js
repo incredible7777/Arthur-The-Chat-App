@@ -4,29 +4,21 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        brand: {
-          50: "#eeef4",
-          100: "#e0e7ff",
-          500: "#6366f1",
-          600: "#4f46e5",
-          700: "#4338ca",
-          900: "#312e81",
-        },
-        dark: {
-          bg: "#0B0F19",
-          card: "#111827",
-          border: "#1F2937",
-        },
+        ink: "#19191e",
+        muted: "#625d56",
+        paper: "#ede5d7",
+        ivory: "#f7f0e3",
+        surface: "#e8dfcf",
+        line: "#d6cbb9",
+        outline: "#b5aa98",
+        accent: { DEFAULT: "#29292f", dark: "#101014", light: "#ddd1bd" },
+        success: { DEFAULT: "#086349", light: "#e2ebdd" },
       },
-      keyframes: {
-        shake: {
-          "0%, 100%": { transform: "translateX(0)" },
-          "20%, 60%": { transform: "translateX(-8px)" },
-          "40%, 80%": { transform: "translateX(8px)" },
-        },
+      fontFamily: {
+        sans: ['"DM Sans Variable"', "system-ui", "sans-serif"],
       },
-      animation: {
-        shake: "shake 0.4s ease-in-out",
+      boxShadow: {
+        panel: "0 16px 54px #211d1822, 0 3px 10px #211d180a",
       },
     },
   },

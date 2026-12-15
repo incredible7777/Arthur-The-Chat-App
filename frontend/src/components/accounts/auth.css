@@ -1,0 +1,165 @@
+.auth-layout {
+  display: grid;
+  grid-template-columns: 47% 1fr;
+  min-height: 100vh;
+  min-height: 100svh;
+  background: theme("colors.paper");
+}
+.auth-identity {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.auth-backdrop {
+  /* Blend the artwork into the form's gutter, keeping the logo fully opaque. */
+  --fade: black 66%, rgb(0 0 0 / 97%) 70%, rgb(0 0 0 / 86%) 75%,
+    rgb(0 0 0 / 50%) 83%, rgb(0 0 0 / 14%) 91%, rgb(0 0 0 / 3%) 96%, transparent;
+  position: absolute;
+  inset: 0 -4vw 0 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 35%, #323238, #1b1b1f 56%, #101013);
+  mask-image: radial-gradient(ellipse 100% 155% at 0 45%, var(--fade));
+}
+.auth-contours {
+  position: absolute;
+  bottom: -3%;
+  width: 100%;
+  height: 48%;
+  color: rgb(238 225 203 / 32%);
+  stroke-width: .85;
+  mask-image: linear-gradient(to bottom, transparent, black 50%, transparent);
+}
+.auth-identity .brand {
+  position: relative;
+  flex-direction: column;
+  gap: clamp(24px, 3.6vh, 40px);
+  margin-bottom: 12vh;
+}
+.auth-identity .brand-symbol { width: clamp(132px, 12vw, 205px); }
+.auth-identity .brand-type { width: clamp(210px, 19vw, 304px); }
+.auth-content {
+  display: grid;
+  place-items: center;
+  padding: 54px 8%;
+}
+.auth-panel {
+  width: 100%;
+  max-width: 404px;
+  min-width: 0;
+}
+.auth-panel h1 {
+  font-size: clamp(34px, 3vw, 44px);
+  font-weight: 750;
+  line-height: 1.13;
+  letter-spacing: -.055em;
+}
+.auth-description {
+  color: theme("colors.muted");
+  margin-top: 12px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.auth-description strong { color: theme("colors.ink"); font-weight: 600; }
+.auth-form {
+  display: grid;
+  gap: 22px;
+  margin-top: 36px;
+}
+.auth-form label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+}
+.auth-field {
+  display: block;
+  position: relative;
+  margin-top: 8px;
+}
+.auth-field svg {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: theme("colors.muted");
+  stroke-width: 1.75;
+  pointer-events: none;
+}
+.auth-field:focus-within svg { color: theme("colors.ink"); }
+.auth-field input {
+  width: 100%;
+  height: 52px;
+  padding: 0 14px 0 46px;
+  font-size: 16px;
+  font-weight: 400;
+}
+.auth-panel .action {
+  width: 100%;
+  min-height: 52px;
+  font-size: 15px;
+}
+.auth-panel .action-primary { margin-top: 6px; }
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 14px;
+  color: theme("colors.muted");
+  margin: 22px 0;
+}
+.auth-divider::before, .auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: theme("colors.line");
+}
+.otp-fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(6px, 1vw, 12px);
+}
+.otp-fields input {
+  min-width: 0;
+  height: 60px;
+  text-align: center;
+  font-size: 22px;
+  font-weight: 600;
+}
+.auth-shake { animation: shake .35s ease-out; }
+@keyframes shake {
+  25%, 75% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+}
+
+@media (max-width: 759px), (orientation: portrait) {
+  .auth-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .auth-identity { height: clamp(130px, 24svh, 250px); }
+  .auth-backdrop {
+    inset: 0 0 clamp(-36px, -4svh, -20px);
+    mask-image: radial-gradient(ellipse 115% 100% at 50% 0, var(--fade));
+  }
+  .auth-contours { height: 75%; bottom: -5%; }
+  .auth-identity .brand {
+    flex-direction: row;
+    gap: 15px;
+    margin-bottom: 2svh;
+  }
+  .auth-identity .brand-symbol { width: clamp(48px, 13vw, 72px); }
+  .auth-identity .brand-type { width: clamp(156px, 46vw, 240px); }
+  .auth-content { padding: 36px 6%; }
+  .auth-panel h1 { font-size: clamp(30px, 8.5vw, 38px); }
+  .auth-description { margin-top: 8px; }
+  .auth-form { margin-top: 26px; gap: 18px; }
+  .auth-field input, .auth-panel .action { min-height: 48px; }
+  .auth-divider { margin: 16px 0; }
+}
+@media (max-width: 759px) and (max-height: 740px) {
+  .auth-content { padding: 26px 6%; }
+  .auth-form { gap: 14px; margin-top: 20px; }
+  .auth-identity { height: clamp(84px, 18svh, 136px); }
+  .auth-field input { height: 48px; }
+  .auth-divider { margin: 12px 0; }
+}

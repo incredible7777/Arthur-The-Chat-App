@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "@fontsource-variable/dm-sans";
 import "./index.css";
 import App from "./app";
 

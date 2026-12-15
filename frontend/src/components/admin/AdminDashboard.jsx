@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
-import { ShieldAlert, Users, UserCheck, AlertTriangle, MessageSquare, Trash2, Ban, Link, Unlink, LogOut, Key, ArrowRight } from "lucide-react";
+import { BarChart3, Users, UserCheck, AlertTriangle, MessageSquare, Trash2, Ban, Link, Unlink, LogOut, Key, ArrowRight } from "lucide-react";
+import Brand from "../Brand";
+import AuthLayout from "../accounts/AuthLayout";
 import API from "../../services/api";
 
 const AdminDashboard = () => {
@@ -118,179 +120,132 @@ const AdminDashboard = () => {
 
   if (!isAdminLoggedIn) {
     return (
-      <div className="min-h-screen bg-[#0B0E14] flex items-center justify-center p-4">
-        <div className="w-full max-w-md p-8 bg-[#121722] rounded-3xl border border-[#1E2638] shadow-2xl space-y-6">
-          <div className="text-center space-y-2">
-            <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto mb-2">
-              <ShieldAlert className="w-8 h-8" />
-            </div>
-            <h2 className="text-xl font-bold text-white">Arthur Admin Command Center</h2>
-            <p className="text-xs text-slate-400">Enter Admin Secret Passkey to access control portal</p>
-          </div>
-
-          {loginError && (
-            <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400 text-center font-medium">
-              {loginError}
-            </div>
-          )}
-
-          <form onSubmit={handleAdminLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5 ml-1 flex items-center gap-1.5">
-                <Key className="w-3.5 h-3.5 text-blue-400" /> Admin Passkey
-              </label>
+      <AuthLayout>
+        <h1>Arthur admin</h1>
+        <p className="auth-description">Enter your passkey to manage the community.</p>
+        <form onSubmit={handleAdminLogin} className="auth-form">
+          <label>
+            Admin passkey
+            <span className="auth-field">
+              <Key size={18} />
               <input
+                required
                 type="password"
-                placeholder="Enter admin passkey (e.g. admin123)..."
+                className="field"
+                placeholder="Enter your passkey"
                 value={adminKey}
                 onChange={(e) => setAdminKey(e.target.value)}
-                className="w-full py-3 px-4 rounded-xl glass-input text-xs focus:ring-1 focus:ring-blue-500"
               />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white font-semibold rounded-xl text-xs shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2"
-            >
-              <span>Access Admin Panel</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </form>
-        </div>
-      </div>
+            </span>
+          </label>
+          {loginError && <p role="alert" className="alert">{loginError}</p>}
+          <button className="action action-primary">
+            Open dashboard <ArrowRight size={18} />
+          </button>
+          <a href="/" className="text-center font-medium text-sm text-accent-dark">Back to chat</a>
+        </form>
+      </AuthLayout>
     );
   }
 
+  const tabs = [
+    ["overview", "Overview", BarChart3],
+    ["users", "Users", Users],
+    ["friendships", "Friendships", Link],
+    ["reports", "Reports", AlertTriangle],
+  ];
+
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-slate-200 flex flex-col">
-      {/* Top Admin Bar */}
-      <div className="p-4 bg-[#121722] border-b border-[#1E2638] flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-sm">
-            👑
-          </div>
-          <div>
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              Arthur Admin Command Center
-            </h2>
-            <p className="text-[11px] text-slate-400">Platform Management & Network Supervision</p>
+    <div className="min-h-screen bg-paper text-ink">
+      <header className="bg-ivory border-b border-line">
+        <div className="bg-ink text-ivory">
+          <div className="flex max-w-7xl mx-auto items-center justify-between px-4 sm:px-6 py-4">
+            <div className="flex items-center gap-4">
+              <Brand />
+              <span className="hidden sm:inline-block text-sm text-line border-l border-ivory/20 pl-4">Administration</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <a href="/" className="text-sm font-medium hover:underline">Back to chat</a>
+              <button onClick={handleAdminLogout} title="Sign out" className="icon-button text-ivory hover:bg-ivory/10 hover:text-ivory"><LogOut size={18} /></button>
+            </div>
           </div>
         </div>
-
-        <div className="flex items-center gap-3">
-          <a
-            href="/"
-            className="px-3 py-1.5 bg-[#171E2C] hover:bg-[#1E293B] text-slate-300 rounded-lg text-xs font-medium border border-[#232D42] transition-colors"
-          >
-            Go to User Chat
-          </a>
-
-          <button
-            onClick={handleAdminLogout}
-            className="p-2 text-rose-400 hover:bg-rose-500/10 rounded-lg border border-rose-500/20 transition-colors cursor-pointer flex items-center gap-1.5 text-xs font-medium"
-          >
-            <LogOut className="w-3.5 h-3.5" /> Logout
-          </button>
-        </div>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="p-3 bg-[#0E131F] border-b border-[#1E2638] flex items-center gap-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab("overview")}
-          className={`py-2 px-4 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === "overview" ? "bg-blue-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          📊 System Overview
-        </button>
-
-        <button
-          onClick={() => setActiveTab("users")}
-          className={`py-2 px-4 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === "users" ? "bg-blue-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <Users className="w-3.5 h-3.5" /> Users Management ({users.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab("friendships")}
-          className={`py-2 px-4 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === "friendships" ? "bg-blue-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <Link className="w-3.5 h-3.5" /> Friendships Graph
-        </button>
-
-        <button
-          onClick={() => setActiveTab("reports")}
-          className={`py-2 px-4 rounded-xl text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer ${
-            activeTab === "reports" ? "bg-blue-600 text-white shadow-sm" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <AlertTriangle className="w-3.5 h-3.5 text-amber-400" /> Abuse Reports ({reports.length})
-        </button>
-      </div>
+        <nav className="flex gap-5 sm:gap-9 px-4 sm:px-6 mx-auto max-w-7xl overflow-x-auto">
+          {tabs.map(([key, label, Icon]) => (
+            <button
+              key={key}
+              aria-pressed={activeTab === key}
+              onClick={() => setActiveTab(key)}
+              className={`flex items-center gap-2 text-sm font-semibold py-3 border-b-2 ${
+                activeTab === key ? "border-accent text-accent-dark" : "border-transparent text-muted hover:text-ink"
+              }`}
+            >
+              <Icon size={17} /> {label}
+            </button>
+          ))}
+        </nav>
+      </header>
 
       {/* Tab Contents */}
-      <div className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6">
-        
+      <div className="px-4 py-7 sm:p-6 max-w-7xl w-full mx-auto space-y-6">
+        <h1 className="text-3xl tracking-tight font-bold">{tabs.find(([key]) => key === activeTab)[1]}</h1>
+        {loading && <p role="status" className="text-muted">Refreshing…</p>}
+
         {/* OVERVIEW TAB */}
         {activeTab === "overview" && (
           <div className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-5 bg-[#121722] rounded-2xl border border-[#1E2638] flex items-center gap-4">
-                <div className="p-3 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20">
+              <div className="p-5 bg-ivory rounded-lg border border-line flex items-center gap-4">
+                <div className="p-3 bg-accent-light text-accent-dark rounded-lg border border-accent/20">
                   <Users className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-xs text-slate-400">Total Registered Users</p>
-                  <h3 className="text-2xl font-bold text-white">{stats.totalUsers}</h3>
+                  <p className="text-sm text-muted">Total Registered Users</p>
+                  <h3 className="text-2xl font-bold text-ink">{stats.totalUsers}</h3>
                 </div>
               </div>
 
-              <div className="p-5 bg-[#121722] rounded-2xl border border-[#1E2638] flex items-center gap-4">
-                <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-xl border border-emerald-500/20">
+              <div className="p-5 bg-ivory rounded-lg border border-line flex items-center gap-4">
+                <div className="p-3 bg-success-light text-success rounded-lg border border-success/20">
                   <UserCheck className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-xs text-slate-400">Currently Online</p>
-                  <h3 className="text-2xl font-bold text-emerald-400">{stats.onlineUsers}</h3>
+                  <p className="text-sm text-muted">Currently Online</p>
+                  <h3 className="text-2xl font-bold text-success">{stats.onlineUsers}</h3>
                 </div>
               </div>
 
-              <div className="p-5 bg-[#121722] rounded-2xl border border-[#1E2638] flex items-center gap-4">
-                <div className="p-3 bg-purple-500/10 text-purple-400 rounded-xl border border-purple-500/20">
+              <div className="p-5 bg-ivory rounded-lg border border-line flex items-center gap-4">
+                <div className="p-3 bg-accent-light text-accent-dark rounded-lg border border-accent/20">
                   <MessageSquare className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-xs text-slate-400">Total Messages Sent</p>
-                  <h3 className="text-2xl font-bold text-white">{stats.totalMessages}</h3>
+                  <p className="text-sm text-muted">Total Messages Sent</p>
+                  <h3 className="text-2xl font-bold text-ink">{stats.totalMessages}</h3>
                 </div>
               </div>
 
-              <div className="p-5 bg-[#121722] rounded-2xl border border-[#1E2638] flex items-center gap-4">
-                <div className="p-3 bg-amber-500/10 text-amber-400 rounded-xl border border-amber-500/20">
+              <div className="p-5 bg-ivory rounded-lg border border-line flex items-center gap-4">
+                <div className="p-3 bg-amber-500/10 text-amber-800 rounded-lg border border-amber-500/20">
                   <AlertTriangle className="w-6 h-6" />
                 </div>
                 <div>
-                  <p className="text-xs text-slate-400">Flagged Reports</p>
-                  <h3 className="text-2xl font-bold text-amber-400">{stats.pendingReports}</h3>
+                  <p className="text-sm text-muted">Flagged Reports</p>
+                  <h3 className="text-2xl font-bold text-amber-800">{stats.pendingReports}</h3>
                 </div>
               </div>
             </div>
 
             {/* Quick Actions Card */}
-            <div className="p-6 bg-[#121722] rounded-2xl border border-[#1E2638] space-y-3">
-              <h3 className="text-sm font-bold text-white">Admin Quick Controls</h3>
-              <p className="text-xs text-slate-400">Manage who stays on Arthur, ban bad actors, or manage friendships between users.</p>
-              <div className="flex gap-3 pt-2">
-                <button onClick={() => setActiveTab("users")} className="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold">
-                  Manage Users & Bans
+            <div className="p-6 bg-ivory rounded-lg border border-line space-y-3">
+              <h3 className="text-sm font-bold text-ink">Quick actions</h3>
+              <p className="text-sm text-muted">Review accounts and manage connections between people.</p>
+              <div className="flex flex-wrap gap-3 pt-2">
+                <button onClick={() => setActiveTab("users")} className="px-4 py-2 bg-accent hover:bg-accent-dark text-ivory rounded-lg text-sm font-semibold">
+                  Manage users
                 </button>
-                <button onClick={() => setActiveTab("friendships")} className="px-4 py-2 bg-[#171E2C] hover:bg-[#1E293B] text-slate-300 rounded-xl text-xs font-semibold border border-[#232D42]">
-                  Link / Unlink Friendships
+                <button onClick={() => setActiveTab("friendships")} className="px-4 py-2 bg-surface hover:bg-accent-light text-ink rounded-lg text-sm font-semibold border border-line">
+                  Manage friendships
                 </button>
               </div>
             </div>
@@ -299,16 +254,16 @@ const AdminDashboard = () => {
 
         {/* USERS MANAGEMENT TAB */}
         {activeTab === "users" && (
-          <div className="bg-[#121722] rounded-2xl border border-[#1E2638] overflow-hidden">
-            <div className="p-4 border-b border-[#1E2638] flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">All Registered & Guest Accounts</h3>
-              <span className="text-xs text-slate-400">Total: {users.length} Users</span>
+          <div className="bg-ivory rounded-lg border border-line overflow-hidden">
+            <div className="p-4 border-b border-line flex items-center justify-between">
+              <h3 className="text-sm font-bold text-ink">All accounts</h3>
+              <span className="text-sm text-muted">Total: {users.length} Users</span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full text-left border-collapse text-sm">
                 <thead>
-                  <tr className="bg-[#0E131F] text-slate-400 border-b border-[#1E2638]">
+                  <tr className="bg-paper text-muted border-b border-line">
                     <th className="p-3.5">User</th>
                     <th className="p-3.5">Type</th>
                     <th className="p-3.5">Status</th>
@@ -316,50 +271,50 @@ const AdminDashboard = () => {
                     <th className="p-3.5">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1E2638]">
+                <tbody className="divide-y divide-line">
                   {users.map((u) => (
-                    <tr key={u._id} className="hover:bg-[#171E2C]/50 transition-colors">
+                    <tr key={u._id} className="hover:bg-surface transition-colors">
                       <td className="p-3.5 flex items-center gap-3">
-                        <img src={u.avatar} alt="avatar" className="w-8 h-8 rounded-full border border-slate-700" />
+                        <img src={u.avatar} alt="avatar" className="w-8 h-8 rounded-full border border-line" />
                         <div>
-                          <p className="font-semibold text-white truncate">{u.username}</p>
-                          <p className="text-[11px] text-slate-400 truncate">{u.email || "Guest Account"}</p>
+                          <p className="font-semibold text-ink truncate">{u.username}</p>
+                          <p className="text-xs text-muted truncate">{u.email || "Guest Account"}</p>
                         </div>
                       </td>
                       <td className="p-3.5">
                         {u.isGuest ? (
-                          <span className="px-2 py-0.5 rounded text-[10px] bg-amber-500/10 text-amber-400 border border-amber-500/20 font-medium">
+                          <span className="px-2 py-0.5 rounded text-xs bg-amber-500/10 text-amber-800 border border-amber-500/20 font-medium">
                             Guest
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded text-[10px] bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
+                          <span className="px-2 py-0.5 rounded text-xs bg-accent-light text-accent-dark border border-accent/20 font-medium">
                             Verified User
                           </span>
                         )}
                       </td>
                       <td className="p-3.5">
                         {u.isBanned ? (
-                          <span className="px-2 py-0.5 rounded text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20 font-semibold">
-                            🚫 Banned
+                          <span className="px-2 py-0.5 rounded text-xs bg-rose-500/10 text-red-700 border border-rose-500/20 font-semibold">
+                            Banned
                           </span>
                         ) : u.isOnline ? (
-                          <span className="text-emerald-400 font-medium flex items-center gap-1">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Online
+                          <span className="text-success font-medium flex items-center gap-1">
+                            <span className="w-2 h-2 rounded-full bg-success animate-pulse" /> Online
                           </span>
                         ) : (
-                          <span className="text-slate-500">Offline</span>
+                          <span className="text-muted">Offline</span>
                         )}
                       </td>
-                      <td className="p-3.5 font-medium text-slate-300">
+                      <td className="p-3.5 font-medium text-ink">
                         {u.friends ? u.friends.length : 0} Friends
                       </td>
                       <td className="p-3.5 flex items-center gap-2">
                         <button
                           onClick={() => handleToggleBan(u._id)}
-                          className={`px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+                          className={`px-3 py-1 rounded-lg text-sm font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
                             u.isBanned
-                              ? "bg-emerald-600/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-600/30"
-                              : "bg-amber-600/20 text-amber-400 border border-amber-500/30 hover:bg-amber-600/30"
+                              ? "bg-success-light text-success border border-success/30 hover:bg-success-light"
+                              : "bg-amber-600/20 text-amber-800 border border-amber-500/30 hover:bg-amber-600/30"
                           }`}
                         >
                           <Ban className="w-3.5 h-3.5" />
@@ -368,7 +323,7 @@ const AdminDashboard = () => {
 
                         <button
                           onClick={() => handleDeleteUser(u._id, u.username)}
-                          className="px-3 py-1 rounded-lg text-xs font-semibold bg-rose-600/20 text-rose-400 border border-rose-500/30 hover:bg-rose-600/30 transition-colors cursor-pointer flex items-center gap-1"
+                          className="px-3 py-1 rounded-lg text-sm font-semibold bg-rose-50 text-red-700 border border-rose-500/30 hover:bg-rose-100 transition-colors cursor-pointer flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Delete
                         </button>
@@ -385,15 +340,15 @@ const AdminDashboard = () => {
         {activeTab === "friendships" && (
           <div className="space-y-6">
             {/* Force Link Friendship Box */}
-            <div className="p-6 bg-[#121722] rounded-2xl border border-[#1E2638] space-y-4">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Link className="w-4 h-4 text-blue-400" /> Connect Two Users as Friends (Force Link)
+            <div className="p-6 bg-ivory rounded-lg border border-line space-y-4">
+              <h3 className="text-sm font-bold text-ink flex items-center gap-2">
+                <Link className="w-4 h-4 text-accent-dark" /> Connect two users
               </h3>
               <form onSubmit={handleAddFriendship} className="flex flex-col sm:flex-row items-center gap-3">
                 <select
                   value={userA}
                   onChange={(e) => setUserA(e.target.value)}
-                  className="w-full sm:w-1/3 py-2.5 px-3 rounded-xl glass-input text-xs"
+                  className="w-full sm:w-1/3 py-2.5 px-3 rounded-lg field text-sm"
                 >
                   <option value="">Select User 1...</option>
                   {users.map((u) => (
@@ -403,12 +358,12 @@ const AdminDashboard = () => {
                   ))}
                 </select>
 
-                <span className="text-slate-500 font-bold">⇄</span>
+                <span className="text-muted font-bold">⇄</span>
 
                 <select
                   value={userB}
                   onChange={(e) => setUserB(e.target.value)}
-                  className="w-full sm:w-1/3 py-2.5 px-3 rounded-xl glass-input text-xs"
+                  className="w-full sm:w-1/3 py-2.5 px-3 rounded-lg field text-sm"
                 >
                   <option value="">Select User 2...</option>
                   {users.map((u) => (
@@ -420,7 +375,7 @@ const AdminDashboard = () => {
 
                 <button
                   type="submit"
-                  className="w-full sm:w-auto py-2.5 px-5 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-md"
+                  className="w-full sm:w-auto py-2.5 px-5 bg-accent hover:bg-accent-dark text-ivory rounded-lg text-sm font-semibold cursor-pointer shadow-sm"
                 >
                   Link as Friends
                 </button>
@@ -428,31 +383,31 @@ const AdminDashboard = () => {
             </div>
 
             {/* Existing Friendships List */}
-            <div className="bg-[#121722] rounded-2xl border border-[#1E2638] p-6 space-y-4">
-              <h3 className="text-sm font-bold text-white">Active Friendship Connections</h3>
+            <div className="bg-ivory rounded-lg border border-line p-6 space-y-4">
+              <h3 className="text-sm font-bold text-ink">Current friendships</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {users.flatMap((u) =>
                   (u.friends || []).map((f) => {
                     if (u._id >= f._id) return null; // Avoid duplicate bidirectional rendering
                     return (
-                      <div key={`${u._id}-${f._id}`} className="p-3.5 bg-[#171E2C] rounded-xl border border-[#232D42] flex items-center justify-between">
+                      <div key={`${u._id}-${f._id}`} className="p-3.5 bg-surface rounded-lg border border-line flex items-center justify-between">
                         <div className="flex items-center gap-3">
                           <img src={u.avatar} alt="avatar" className="w-8 h-8 rounded-full" />
                           <div>
-                            <p className="text-xs font-bold text-white">{u.username}</p>
-                            <p className="text-[10px] text-slate-400">{u.email || "Guest"}</p>
+                            <p className="text-sm font-bold text-ink">{u.username}</p>
+                            <p className="text-xs text-muted">{u.email || "Guest"}</p>
                           </div>
-                          <span className="text-blue-400 font-bold text-xs mx-1">🤝</span>
+                          <span className="text-accent-dark font-bold text-sm mx-1">–</span>
                           <div>
-                            <p className="text-xs font-bold text-white">{f.username}</p>
-                            <p className="text-[10px] text-slate-400">{f.email || "Guest"}</p>
+                            <p className="text-sm font-bold text-ink">{f.username}</p>
+                            <p className="text-xs text-muted">{f.email || "Guest"}</p>
                           </div>
                         </div>
 
                         <button
                           onClick={() => handleRemoveFriendship(u._id, f._id)}
                           title="Break Friendship"
-                          className="p-1.5 text-rose-400 hover:bg-rose-500/10 rounded-lg border border-rose-500/20 transition-colors cursor-pointer"
+                          className="p-1.5 text-red-700 hover:bg-rose-500/10 rounded-lg border border-rose-500/20 transition-colors cursor-pointer"
                         >
                           <Unlink className="w-4 h-4" />
                         </button>
@@ -467,36 +422,36 @@ const AdminDashboard = () => {
 
         {/* REPORTS TAB */}
         {activeTab === "reports" && (
-          <div className="bg-[#121722] rounded-2xl border border-[#1E2638] overflow-hidden">
-            <div className="p-4 border-b border-[#1E2638] flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Flagged User Reports</h3>
-              <span className="text-xs text-slate-400">Total: {reports.length} Reports</span>
+          <div className="bg-ivory rounded-lg border border-line overflow-hidden">
+            <div className="p-4 border-b border-line flex items-center justify-between">
+              <h3 className="text-sm font-bold text-ink">User reports</h3>
+              <span className="text-sm text-muted">Total: {reports.length} Reports</span>
             </div>
 
             <div className="p-4 space-y-3">
               {reports.length === 0 ? (
-                <div className="text-center py-10 text-xs text-slate-500">No user reports submitted.</div>
+                <div className="text-center py-10 text-sm text-muted">No user reports submitted.</div>
               ) : (
                 reports.map((r) => (
-                  <div key={r._id} className="p-4 bg-[#171E2C] rounded-xl border border-[#232D42] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                  <div key={r._id} className="p-4 bg-surface rounded-lg border border-line flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded text-[10px] bg-rose-500/10 text-rose-400 border border-rose-500/20 font-bold">
+                        <span className="px-2 py-0.5 rounded text-xs bg-rose-500/10 text-red-700 border border-rose-500/20 font-bold">
                           {r.reason}
                         </span>
-                        <span className="text-xs text-slate-400">
-                          Reported by <strong className="text-white">{r.reporter?.username}</strong>
+                        <span className="text-sm text-muted">
+                          Reported by <strong className="text-ink">{r.reporter?.username}</strong>
                         </span>
                       </div>
-                      <p className="text-xs text-slate-200">
-                        Target User: <strong className="text-amber-400">{r.reportedUser?.username}</strong> ({r.reportedUser?.email || "Guest"})
+                      <p className="text-sm text-ink">
+                        Target User: <strong className="text-amber-800">{r.reportedUser?.username}</strong> ({r.reportedUser?.email || "Guest"})
                       </p>
-                      {r.details && <p className="text-xs text-slate-400 italic">"{r.details}"</p>}
+                      {r.details && <p className="text-sm text-muted italic">"{r.details}"</p>}
                     </div>
 
                     <button
                       onClick={() => handleToggleBan(r.reportedUser?._id)}
-                      className="px-4 py-2 bg-rose-600/20 hover:bg-rose-600/30 text-rose-400 border border-rose-500/30 rounded-xl text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 bg-rose-50 hover:bg-rose-100 text-red-700 border border-rose-500/30 rounded-lg text-sm font-semibold transition-colors cursor-pointer flex items-center gap-1.5"
                     >
                       <Ban className="w-3.5 h-3.5" />
                       {r.reportedUser?.isBanned ? "User Banned" : "Ban Reported User"}

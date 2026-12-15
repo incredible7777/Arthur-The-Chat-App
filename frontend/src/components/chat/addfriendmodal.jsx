@@ -1,3 +1,4 @@
+import Dialog from "../Dialog";
 import React, { useState } from "react";
 import { Search, UserPlus, X, Check, Loader2 } from "lucide-react";
 import { searchUsersApi, sendFriendRequestApi } from "../../services/authservice";
@@ -36,62 +37,63 @@ const AddFriendModal = ({ onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-      <div className="w-full max-w-md p-6 bg-[#121722] rounded-2xl border border-[#1E2638] shadow-2xl space-y-4">
-        
+    <Dialog label="Add a friend" onClose={onClose} className="max-w-md">
+      <div className="p-5 sm:p-6 space-y-5">
+
         {/* Modal Header */}
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-bold text-white flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-blue-400" /> Add New Friends
+          <h3 className="text-2xl font-bold tracking-tight text-ink flex items-center gap-2 min-w-0 break-all">
+            <UserPlus className="w-4 h-4 text-accent-dark" /> Add a friend
           </h3>
-          <button onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg transition-colors cursor-pointer">
+          <button onClick={onClose} aria-label="Close" className="p-1 text-muted hover:text-ink rounded-lg transition-colors cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Search Bar */}
         <form onSubmit={handleSearch} className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted" />
           <input
             type="text"
-            placeholder="Search by username or email..."
+            placeholder="Name or email"
+            aria-label="Name or email"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full pl-10 pr-24 py-2 rounded-xl glass-input text-xs focus:ring-1 focus:ring-blue-500"
+            className="w-full pl-10 pr-24 py-3 rounded-lg field text-sm focus:ring-2 focus:ring-accent/20"
           />
           <button
             type="submit"
             disabled={loading}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1 bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-2 bg-accent hover:bg-accent-dark text-ivory text-sm font-medium rounded-lg transition-colors cursor-pointer disabled:opacity-50"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Search"}
           </button>
         </form>
 
         {/* Status Message */}
-        {message && <p className="text-xs text-slate-400 text-center py-2">{message}</p>}
+        {message && <p className="text-sm text-muted text-center py-2">{message}</p>}
 
         {/* Results List */}
         <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
           {results.map((u) => {
             const isSent = requestedIds.includes(u._id);
             return (
-              <div key={u._id} className="flex items-center justify-between p-2.5 rounded-xl bg-[#171E2C] border border-[#232D42]">
-                <div className="flex items-center gap-2.5">
-                  <img src={u.avatar} alt={u.username} className="w-8 h-8 rounded-full border border-slate-700" />
-                  <div>
-                    <h4 className="text-xs font-medium text-white">{u.username}</h4>
-                    {u.email && <p className="text-[11px] text-slate-400">{u.email}</p>}
+              <div key={u._id} className="flex items-center justify-between p-2.5 rounded-lg bg-surface border border-line">
+                <div className="flex min-w-0 items-center gap-2.5 pr-2">
+                  <img src={u.avatar} alt="" className="w-8 h-8 shrink-0 rounded-full border border-line" />
+                  <div className="min-w-0 truncate">
+                    <h4 className="text-sm font-medium text-ink truncate">{u.username}</h4>
+                    {u.email && <p className="text-xs text-muted truncate">{u.email}</p>}
                   </div>
                 </div>
 
                 <button
                   onClick={() => handleSendRequest(u._id)}
                   disabled={isSent}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all flex items-center gap-1 cursor-pointer ${
+                  className={`shrink-0 px-2.5 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-1 cursor-pointer ${
                     isSent
-                      ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 cursor-default"
-                      : "bg-blue-600 hover:bg-blue-500 text-white shadow-sm"
+                      ? "bg-success-light text-success border border-success/20 cursor-default"
+                      : "bg-accent hover:bg-accent-dark text-ivory shadow-sm"
                   }`}
                 >
                   {isSent ? (
@@ -100,7 +102,7 @@ const AddFriendModal = ({ onClose }) => {
                     </>
                   ) : (
                     <>
-                      <UserPlus className="w-3.5 h-3.5" /> Add Friend
+                      <UserPlus className="w-3.5 h-3.5" /> Add
                     </>
                   )}
                 </button>
@@ -110,7 +112,7 @@ const AddFriendModal = ({ onClose }) => {
         </div>
 
       </div>
-    </div>
+    </Dialog>
   );
 };
 

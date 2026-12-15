@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none">
+  <defs>
+    <linearGradient id="metal" x1="6" y1="5" x2="32" y2="37" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f7f0e3"/>
+      <stop offset=".55" stop-color="#e5dece"/>
+      <stop offset="1" stop-color="#9a958c"/>
+    </linearGradient>
+    <linearGradient id="visor" x1="7" y1="17" x2="32" y2="22" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#22e0ff"/>
+      <stop offset="1" stop-color="#9474ff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#metal)" d="M3 15 9 6l11-3 11 3 6 9-17-3.5zM3 18l4 7 9 4 2 8-12-8zM37 18l-4 7-9 4-2 8 12-8z"/>
+  <path fill="url(#visor)" d="m7 16.5 11.5 3.3L17 24l-7-3zm26 0-11.5 3.3L23 24l7-3z"/>
+</svg>
