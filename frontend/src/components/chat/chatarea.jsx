@@ -543,14 +543,6 @@ const ChatArea = ({
                     </div>
                   )}
 
-                  {/* Unlocked Time-Capsule Badge */}
-                  {m.isTimeCapsule && !m.isDeleted && (
-                    <div className="mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-light border border-success/30 text-xs font-semibold text-success">
-                      <Clock className="w-2.5 h-2.5" />
-                      <span>Time-Capsule</span>
-                    </div>
-                  )}
-
                   {/* Quoted Reply Preview Inside Message Bubble */}
                   {m.replyTo && !m.isDeleted && (
                     <div

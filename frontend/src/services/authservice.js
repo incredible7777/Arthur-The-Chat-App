@@ -57,6 +57,14 @@ export const acceptFriendRequestApi = async (senderId) => {
 };
 
 /**
+ * Reject Friend Request
+ */
+export const rejectFriendRequestApi = async (senderId) => {
+  const response = await API.post("/user/reject-friend", { senderId });
+  return response.data;
+};
+
+/**
  * Unfriend / Remove Friend
  */
 export const removeFriendApi = async (targetUserId) => {

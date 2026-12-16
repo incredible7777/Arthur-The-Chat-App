@@ -6,6 +6,7 @@ import {
   searchUsers,
   sendFriendRequest,
   acceptFriendRequest,
+  rejectFriendRequest,
   getFriends,
   removeFriend,
   reportUser,
@@ -22,6 +23,7 @@ router.get("/search", searchUsers);
 router.get("/friends", getFriends);
 router.post("/friend-request", sendFriendRequest);
 router.post("/accept-friend", acceptFriendRequest);
+router.post("/reject-friend", rejectFriendRequest);
 router.post("/remove-friend", removeFriend);
 router.post("/report", reportUser);
 

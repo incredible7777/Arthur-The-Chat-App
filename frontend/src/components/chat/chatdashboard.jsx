@@ -8,7 +8,7 @@ import AiChatWidget from "./AiChatWidget";
 import { useAuth } from "../../contexts/authcontext";
 import { getSocket } from "../../services/socketservice";
 import API from "../../services/api";
-import { acceptFriendRequestApi, removeFriendApi } from "../../services/authservice";
+import { acceptFriendRequestApi, rejectFriendRequestApi, removeFriendApi } from "../../services/authservice";
 
 const ChatDashboard = () => {
   const { user, setUser, logout } = useAuth();
@@ -71,7 +71,7 @@ const ChatDashboard = () => {
         if (activeChat) {
           socket.emit("markAsRead", { chatRoomId: activeRoom._id, senderId: activeChat._id });
         }
-      } else if (senderId) {
+      } else if (senderId && senderId !== String(user?._id || user?.id)) {
         // Increment unread count for friend if chat room is not currently active
         setUnreadCounts((prev) => {
           const current = prev[senderId] || 0;
@@ -203,6 +203,15 @@ const ChatDashboard = () => {
       );
     });
 
+    // Real-time Friend Request rejected (syncs across user's open tabs)
+    socket.on("friendRequestRejected", ({ senderId }) => {
+      if (!senderId) return;
+      const senderStr = String(senderId);
+      setFriendRequests((prev) =>
+        prev.filter((r) => String(r.sender?._id) !== senderStr)
+      );
+    });
+
     // Real-time Unfriend / Friendship removed
     socket.on("friendRemoved", ({ userId: removedUserId }) => {
       if (!removedUserId) return;
@@ -229,9 +238,10 @@ const ChatDashboard = () => {
       socket.off("accountBanned");
       socket.off("friendRequestReceived");
       socket.off("friendRequestAccepted");
+      socket.off("friendRequestRejected");
       socket.off("friendRemoved");
     };
-  }, [activeRoom, activeChat, logout]);
+  }, [activeRoom, activeChat, logout, user?._id, user?.id]);
 
   // Select a friend to chat with & mark messages as read
   const handleSelectChat = async (friend) => {
@@ -306,6 +316,9 @@ const ChatDashboard = () => {
       if (socket) {
         socket.emit("sendMessage", {
           ...payload,
+          _id: res.data._id,
+          createdAt: res.data.createdAt,
+          receiverId: activeChat._id,
           sender: res.data.sender || user,
         });
       }
@@ -426,6 +439,18 @@ const ChatDashboard = () => {
     }
   };
 
+  // Reject Friend Request handler
+  const handleRejectRequest = async (senderId) => {
+    try {
+      await rejectFriendRequestApi(senderId);
+      setFriendRequests((prev) =>
+        prev.filter((r) => String(r.sender?._id) !== String(senderId))
+      );
+    } catch (err) {
+      alert("Failed to reject friend request");
+    }
+  };
+
   // Remove Friend handler
   const handleRemoveFriend = async (targetUserId) => {
     try {
@@ -453,6 +478,7 @@ const ChatDashboard = () => {
           unreadCounts={unreadCounts}
           onSelectChat={handleSelectChat}
           onAcceptRequest={handleAcceptRequest}
+          onRejectRequest={handleRejectRequest}
           onRemoveFriend={handleRemoveFriend}
           onOpenAddFriend={() => setShowAddFriend(true)}
           onOpenProfile={() => setProfileModalData({ targetUser: user, isSelf: true })}

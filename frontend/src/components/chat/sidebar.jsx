@@ -14,7 +14,7 @@ function Avatar({ person }) {
 
 export default function Sidebar({
   user, friends, friendRequests, activeChat, typingUsers = {}, unreadCounts = {},
-  onSelectChat, onAcceptRequest, onRemoveFriend, onOpenAddFriend, onOpenProfile,
+  onSelectChat, onAcceptRequest, onRejectRequest, onRemoveFriend, onOpenAddFriend, onOpenProfile,
   onLogout, onToggleAi, isAiOpen,
 }) {
   const [tab, setTab] = useState("friends");
@@ -123,11 +123,19 @@ export default function Sidebar({
             <Inbox size={26} className="mx-auto mb-3 text-success" /> No pending requests.
           </div>
         ) : friendRequests.map(({ _id, sender }) => sender && (
-          <div key={_id} className="flex items-center gap-3 p-3">
+          <div key={_id} className="flex items-center gap-2.5 p-3">
             <img src={sender.avatar} alt="" className="size-10 rounded-full bg-surface object-cover" />
             <span className="flex-1 truncate text-sm font-semibold">{sender.username}</span>
             <button onClick={() => onAcceptRequest(sender._id)} className="action action-primary px-3 py-2">
               <Check size={15} /> Accept
+            </button>
+            <button
+              onClick={() => onRejectRequest && onRejectRequest(sender._id)}
+              title={`Reject ${sender.username}`}
+              aria-label={`Reject ${sender.username}`}
+              className="icon-button border border-line text-muted hover:text-red-600 hover:border-red-300"
+            >
+              <X size={16} />
             </button>
           </div>
         ))}

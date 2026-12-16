@@ -185,9 +185,10 @@ io.on("connection", async (socket) => {
 
   // Event: Send real-time private message
   socket.on("sendMessage", async (data) => {
-    const { receiverId, message, image, fileUrl, fileName, fileSize, messageType, chatRoomId, sender } = data;
+    const { _id, receiverId, message, image, fileUrl, fileName, fileSize, messageType, chatRoomId, sender, createdAt } = data;
     const roomStr = String(chatRoomId);
     const outgoingPayload = {
+      _id,
       chatRoomId,
       sender,
       message,
@@ -196,7 +197,7 @@ io.on("connection", async (socket) => {
       fileName,
       fileSize,
       messageType,
-      createdAt: new Date().toISOString(),
+      createdAt: createdAt || new Date().toISOString(),
     };
 
     // Broadcast to room

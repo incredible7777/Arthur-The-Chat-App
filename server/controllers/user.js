@@ -206,6 +206,43 @@ export const acceptFriendRequest = async (req, res) => {
 };
 
 /**
+ * Reject / Decline a pending Friend Request
+ */
+export const rejectFriendRequest = async (req, res) => {
+  try {
+    const { senderId } = req.body;
+    const currentUserId = req.user.userId;
+
+    const currentUser = await User.findById(currentUserId);
+    if (!currentUser) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const requestIndex = currentUser.friendRequests.findIndex(
+      (r) => r.sender.toString() === senderId && r.status === "pending"
+    );
+
+    if (requestIndex === -1) {
+      return res.status(400).json({ message: "No pending friend request found from this user" });
+    }
+
+    currentUser.friendRequests[requestIndex].status = "rejected";
+    await currentUser.save();
+
+    const emitToUser = req.app.get("emitToUser");
+    if (emitToUser) {
+      await emitToUser(currentUser._id, "friendRequestRejected", {
+        senderId: String(senderId),
+      });
+    }
+
+    res.status(200).json({ success: true, message: "Friend request rejected" });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to reject friend request", error: error.message });
+  }
+};
+
+/**
  * Get all friends of logged in user
  */
 export const getFriends = async (req, res) => {
