@@ -100,6 +100,9 @@ const emitToUser = async (targetUserId, eventName, payload) => {
   });
 };
 
+// Expose emitToUser to HTTP controllers (friend requests, AI, admin)
+app.set("emitToUser", emitToUser);
+
 // Expose immediate ban kick handler to adminController via Express app context
 app.set("disconnectBannedUser", async (bannedUser) => {
   if (!bannedUser?._id) return;

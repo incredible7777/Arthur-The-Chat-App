@@ -149,6 +149,12 @@ export const removeFriendshipAdmin = async (req, res) => {
     await User.findByIdAndUpdate(userAId, { $pull: { friends: userBId } });
     await User.findByIdAndUpdate(userBId, { $pull: { friends: userAId } });
 
+    const emitToUser = req.app.get("emitToUser");
+    if (emitToUser) {
+      await emitToUser(userAId, "friendRemoved", { userId: String(userBId) });
+      await emitToUser(userBId, "friendRemoved", { userId: String(userAId) });
+    }
+
     res.status(200).json({ success: true, message: "Friendship broken successfully" });
   } catch (error) {
     res.status(500).json({ message: "Failed to remove friendship", error: error.message });
@@ -164,6 +170,16 @@ export const addFriendshipAdmin = async (req, res) => {
 
     await User.findByIdAndUpdate(userAId, { $addToSet: { friends: userBId } });
     await User.findByIdAndUpdate(userBId, { $addToSet: { friends: userAId } });
+
+    const emitToUser = req.app.get("emitToUser");
+    if (emitToUser) {
+      const [userA, userB] = await Promise.all([
+        User.findById(userAId).select("username email avatar isOnline lastSeen").lean(),
+        User.findById(userBId).select("username email avatar isOnline lastSeen").lean(),
+      ]);
+      if (userB) await emitToUser(userAId, "friendRequestAccepted", { friend: userB });
+      if (userA) await emitToUser(userBId, "friendRequestAccepted", { friend: userA });
+    }
 
     res.status(200).json({ success: true, message: "Friendship linked successfully" });
   } catch (error) {

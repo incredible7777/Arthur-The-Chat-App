@@ -117,6 +117,25 @@ export const sendFriendRequest = async (req, res) => {
     targetUser.friendRequests.push({ sender: senderId, status: "pending" });
     await targetUser.save();
 
+    const emitToUser = req.app.get("emitToUser");
+    if (emitToUser) {
+      const senderUser = await User.findById(senderId).select("username avatar email").lean();
+      const createdReq = targetUser.friendRequests[targetUser.friendRequests.length - 1];
+      if (senderUser) {
+        await emitToUser(targetUser._id, "friendRequestReceived", {
+          _id: createdReq?._id || senderId,
+          sender: {
+            _id: senderUser._id,
+            username: senderUser.username,
+            avatar: senderUser.avatar,
+            email: senderUser.email,
+          },
+          status: "pending",
+          createdAt: createdReq?.createdAt || new Date().toISOString(),
+        });
+      }
+    }
+
     res.status(200).json({ success: true, message: "Friend request sent!" });
   } catch (error) {
     res.status(500).json({ message: "Failed to send friend request", error: error.message });
@@ -155,6 +174,31 @@ export const acceptFriendRequest = async (req, res) => {
     await currentUser.save();
     await senderUser.save();
 
+    const emitToUser = req.app.get("emitToUser");
+    if (emitToUser) {
+      await emitToUser(senderUser._id, "friendRequestAccepted", {
+        friend: {
+          _id: currentUser._id,
+          username: currentUser.username,
+          email: currentUser.email,
+          avatar: currentUser.avatar,
+          isOnline: currentUser.isOnline,
+          lastSeen: currentUser.lastSeen,
+        },
+      });
+      await emitToUser(currentUser._id, "friendRequestAccepted", {
+        friend: {
+          _id: senderUser._id,
+          username: senderUser.username,
+          email: senderUser.email,
+          avatar: senderUser.avatar,
+          isOnline: senderUser.isOnline,
+          lastSeen: senderUser.lastSeen,
+        },
+        acceptedSenderId: String(senderUser._id),
+      });
+    }
+
     res.status(200).json({ success: true, message: "Friend request accepted!" });
   } catch (error) {
     res.status(500).json({ message: "Failed to accept friend request", error: error.message });
@@ -191,6 +235,12 @@ export const removeFriend = async (req, res) => {
 
     await User.findByIdAndUpdate(currentUserId, { $pull: { friends: targetUserId } });
     await User.findByIdAndUpdate(targetUserId, { $pull: { friends: currentUserId } });
+
+    const emitToUser = req.app.get("emitToUser");
+    if (emitToUser) {
+      await emitToUser(targetUserId, "friendRemoved", { userId: String(currentUserId) });
+      await emitToUser(currentUserId, "friendRemoved", { userId: String(targetUserId) });
+    }
 
     res.status(200).json({ success: true, message: "Friend removed successfully" });
   } catch (error) {

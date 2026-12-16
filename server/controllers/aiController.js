@@ -42,6 +42,12 @@ export const handleAiChat = async (req, res) => {
       // Remove current user from target's friends list
       await User.findByIdAndUpdate(result.targetUserId, { $pull: { friends: userId } });
 
+      const emitToUser = req.app.get("emitToUser");
+      if (emitToUser) {
+        await emitToUser(result.targetUserId, "friendRemoved", { userId: String(userId) });
+        await emitToUser(userId, "friendRemoved", { userId: String(result.targetUserId) });
+      }
+
       result.reply = `✅ Successfully removed **${result.targetUsername}** from your friends list!`;
       // Return updated array so frontend can update state without a page reload
       result.updatedFriends = (friends || []).filter(
@@ -79,6 +85,22 @@ export const handleAiChat = async (req, res) => {
           if (!existingReq) {
             targetUser.friendRequests.push({ sender: userId, status: "pending" });
             await targetUser.save();
+
+            const emitToUser = req.app.get("emitToUser");
+            if (emitToUser && currentUser) {
+              const createdReq = targetUser.friendRequests[targetUser.friendRequests.length - 1];
+              await emitToUser(targetUser._id, "friendRequestReceived", {
+                _id: createdReq?._id || userId,
+                sender: {
+                  _id: currentUser._id,
+                  username: currentUser.username,
+                  avatar: currentUser.avatar,
+                  email: currentUser.email,
+                },
+                status: "pending",
+                createdAt: createdReq?.createdAt || new Date().toISOString(),
+              });
+            }
           }
 
           result.reply = `📩 Friend request sent to **${targetUser.username}**! They will see it in their Requests tab.`;

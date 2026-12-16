@@ -179,6 +179,41 @@ const ChatDashboard = () => {
       logout();
     });
 
+    // Real-time Friend Request received 🔔
+    socket.on("friendRequestReceived", (newRequest) => {
+      const incomingSenderId = String(newRequest?.sender?._id || "");
+      if (!incomingSenderId) return;
+      setFriendRequests((prev) => {
+        if (prev.some((r) => String(r.sender?._id) === incomingSenderId)) return prev;
+        return [newRequest, ...prev];
+      });
+    });
+
+    // Real-time Friend Request accepted (updates both sender & acceptor) 🤝
+    socket.on("friendRequestAccepted", ({ friend, acceptedSenderId }) => {
+      if (!friend?._id) return;
+      const friendIdStr = String(friend._id);
+      setFriends((prev) => {
+        if (prev.some((f) => String(f._id) === friendIdStr)) return prev;
+        return [...prev, friend];
+      });
+      const reqSenderId = String(acceptedSenderId || friendIdStr);
+      setFriendRequests((prev) =>
+        prev.filter((r) => String(r.sender?._id) !== reqSenderId)
+      );
+    });
+
+    // Real-time Unfriend / Friendship removed
+    socket.on("friendRemoved", ({ userId: removedUserId }) => {
+      if (!removedUserId) return;
+      const removedStr = String(removedUserId);
+      setFriends((prev) => prev.filter((f) => String(f._id) !== removedStr));
+      if (activeChat && String(activeChat._id) === removedStr) {
+        setActiveChat(null);
+        setActiveRoom(null);
+      }
+    });
+
     return () => {
       socket.off("getMessage");
       socket.off("messagesSeen");
@@ -192,6 +227,9 @@ const ChatDashboard = () => {
       socket.off("scheduledMessageDelivered");
       socket.off("guestExpired");
       socket.off("accountBanned");
+      socket.off("friendRequestReceived");
+      socket.off("friendRequestAccepted");
+      socket.off("friendRemoved");
     };
   }, [activeRoom, activeChat, logout]);
 
