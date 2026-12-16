@@ -80,6 +80,7 @@ const ChatArea = ({
   const [showSchedulePicker, setShowSchedulePicker] = useState(false);
   const [scheduledDateTime, setScheduledDateTime] = useState("");
   const [exactScheduledIso, setExactScheduledIso] = useState(null);
+  const [selectedSchedulePreset, setSelectedSchedulePreset] = useState(null);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
@@ -200,13 +201,15 @@ const ChatArea = ({
       const defaultDate = new Date(Date.now() + 15 * 60 * 1000);
       setScheduledDateTime(toLocalDateTimeInput(defaultDate));
       setExactScheduledIso(null);
+      setSelectedSchedulePreset(null);
     }
     setShowSchedulePicker((prev) => !prev);
   };
 
   // Apply quick preset time for Time-Capsule
-  const applySchedulePreset = (targetDate) => {
+  const applySchedulePreset = (presetKey, targetDate) => {
     setScheduleError("");
+    setSelectedSchedulePreset(presetKey);
     setScheduledDateTime(toLocalDateTimeInput(targetDate));
     setExactScheduledIso(targetDate.toISOString());
   };
@@ -237,6 +240,7 @@ const ChatArea = ({
       setReplyingTo(null);
       setShowSchedulePicker(false);
       setExactScheduledIso(null);
+      setSelectedSchedulePreset(null);
       setShowScheduledDropdown(true);
     } catch (err) {
       setScheduleError(err.response?.data?.message || "Failed to schedule Time-Capsule.");
@@ -790,39 +794,49 @@ const ChatArea = ({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => applySchedulePreset(new Date(Date.now() + 15 * 1000))}
-              className="px-2.5 py-1 rounded-lg bg-success-light hover:bg-success/20 text-success border border-success/30 text-xs font-medium cursor-pointer"
-            >
-              In 15 seconds
-            </button>
-            <button
-              type="button"
-              onClick={() => applySchedulePreset(new Date(Date.now() + 60 * 1000))}
-              className="px-2.5 py-1 rounded-lg bg-surface hover:bg-accent-light text-ink border border-line text-xs font-medium cursor-pointer"
-            >
-              In 1 min
-            </button>
-            <button
-              type="button"
-              onClick={() => applySchedulePreset(new Date(Date.now() + 60 * 60 * 1000))}
-              className="px-2.5 py-1 rounded-lg bg-surface hover:bg-accent-light text-ink border border-line text-xs font-medium cursor-pointer"
-            >
-              In 1 hour
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const tmrw = new Date();
-                tmrw.setDate(tmrw.getDate() + 1);
-                tmrw.setHours(9, 0, 0, 0);
-                applySchedulePreset(tmrw);
-              }}
-              className="px-2.5 py-1 rounded-lg bg-surface hover:bg-accent-light text-ink border border-line text-xs font-medium cursor-pointer"
-            >
-              Tomorrow 9 AM
-            </button>
+            {[
+              {
+                key: "15s",
+                label: "In 15 seconds",
+                getDate: () => new Date(Date.now() + 15 * 1000),
+              },
+              {
+                key: "1m",
+                label: "In 1 min",
+                getDate: () => new Date(Date.now() + 60 * 1000),
+              },
+              {
+                key: "1h",
+                label: "In 1 hour",
+                getDate: () => new Date(Date.now() + 60 * 60 * 1000),
+              },
+              {
+                key: "tomorrow9am",
+                label: "Tomorrow 9 AM",
+                getDate: () => {
+                  const tmrw = new Date();
+                  tmrw.setDate(tmrw.getDate() + 1);
+                  tmrw.setHours(9, 0, 0, 0);
+                  return tmrw;
+                },
+              },
+            ].map((preset) => {
+              const isSelected = selectedSchedulePreset === preset.key;
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => applySchedulePreset(preset.key, preset.getDate())}
+                  className={`px-2.5 py-1 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                    isSelected
+                      ? "bg-success-light text-success border-success/30"
+                      : "bg-surface text-ink border-line hover:bg-success-light hover:text-success hover:border-success/30"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
@@ -833,6 +847,7 @@ const ChatArea = ({
               onChange={(e) => {
                 setScheduledDateTime(e.target.value);
                 setExactScheduledIso(null);
+                setSelectedSchedulePreset(null);
                 setScheduleError("");
               }}
               className="flex-1 py-2 px-3 rounded-lg bg-surface border border-line text-ink text-xs outline-none focus:border-success"
