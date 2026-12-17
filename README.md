@@ -1,199 +1,136 @@
 <div align="center">
-  <img src="frontend/public/logo.png" alt="Arthur Logo" width="130" />
-  <br />
-  <img src="frontend/public/arthur-wordmark.png" alt="Arthur Branding" width="220" />
-  
-  <p align="center">
-    <strong>A high-performance, passwordless, real-time chat application built for privacy, speed, and seamless communication.</strong>
+  <img src="./frontend/public/arthur-logo.png" width="96" height="96" alt="" />
+  <h1>Arthur</h1>
+  <p><strong>One-to-one chat with scheduled messages and AI recaps.</strong></p>
+  <p>
+    <img src="https://img.shields.io/badge/React_18-24242B?style=flat-square&amp;logo=react&amp;logoColor=61DAFB" alt="React 18" />
+    <img src="https://img.shields.io/badge/Node.js-24242B?style=flat-square&amp;logo=nodedotjs&amp;logoColor=83CD79" alt="Node.js" />
+    <img src="https://img.shields.io/badge/Socket.IO-24242B?style=flat-square&amp;logo=socketdotio&amp;logoColor=F7F0E3" alt="Socket.IO" />
+    <img src="https://img.shields.io/badge/MongoDB-24242B?style=flat-square&amp;logo=mongodb&amp;logoColor=68D391" alt="MongoDB" />
+    <img src="https://img.shields.io/badge/Redis-24242B?style=flat-square&amp;logo=redis&amp;logoColor=FF7164" alt="Redis" />
   </p>
-
-  <p align="center">
-    <strong>Created & Developed by <a href="https://github.com/incredible7777">Atulya</a></strong> 
-  </p>
-
-  <p align="center">
-    <img src="https://img.shields.io/badge/Author-Atulya-007ACC?style=for-the-badge&logo=github&logoColor=white" alt="Author" />
-    <img src="https://img.shields.io/badge/React-18.x-61DAFB?style=for-the-badge&logo=react&logoColor=black" alt="React" />
-    <img src="https://img.shields.io/badge/Node.js-22.x-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js" />
-    <img src="https://img.shields.io/badge/Express.js-4.x-000000?style=for-the-badge&logo=express&logoColor=white" alt="Express" />
-    <img src="https://img.shields.io/badge/Socket.io-4.x-010101?style=for-the-badge&logo=socketdotio&logoColor=white" alt="Socket.io" />
-    <img src="https://img.shields.io/badge/MongoDB-Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white" alt="MongoDB" />
-    <img src="https://img.shields.io/badge/Tailwind_CSS-3.x-38B2AC?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <p>
+    <a href="#features">Features</a> &nbsp;·&nbsp;
+    <a href="#run-locally">Run locally</a> &nbsp;·&nbsp;
+    <a href="#time-capsules">Time Capsules</a> &nbsp;·&nbsp;
+    <a href="#deployment">Deployment</a>
   </p>
 </div>
 
----
+## Features
 
-## 🌟 Key Features
+| Feature | What you can do |
+| --- | --- |
+| [Messaging](./frontend/src/components/chat/chatdashboard.jsx) | See who's online, who's typing, and when a message is read. Quote a reply, react, or unsend a message. |
+| [Time Capsules](#time-capsules) | Write a birthday message now, schedule it for midnight, and cancel it any time before delivery. |
+| [Arthur AI](./server/services/aiService.js) | Ask `Show my friends` to see who's online. With Gemini enabled, draft replies or summarize the last 15 messages in a chat. |
+| [Files and history](./frontend/src/components/chat/chatarea.jsx) | Preview photos, share files up to 10 MB, search by text or filename, and jump back to pinned messages. |
+| [Accounts](./frontend/src/components/accounts) | Sign in with a six-digit email code or join as a guest. Set a display name and avatar, then find friends by name or email. |
+| [Moderation](./frontend/src/components/admin/AdminDashboard.jsx) | Review reports, manage accounts and friendships, and see usage counts at `/admin`. |
 
-### 💬 **Real-Time Communication Engine**
-- **Low-Latency Messaging**: Bi-directional real-time chat powered by **Socket.IO** with under 10ms message delivery.
-- **Live Typing Indicators**: Pulsing blue `typing...` indicators active in both chat headers and the sidebar friend list.
-- **Read Receipts**: Real-time double-check marks (`✓✓ Seen`) when a recipient views your message.
-- **Unsend Messages**: Delete sent messages for everyone in real-time.
-- **Emoji Reactions**: React to any message with top quick emojis (❤️, 👍, 😂, 🔥, 😮).
+## Run locally
 
-### 📁 **File & Media Sharing**
-- **Document Attachments**: Share PDFs, ZIP archives, code snippets, or documents up to 10MB with instant download buttons.
-- **Photo Attachments & Lightbox**: Send high-resolution images with thumbnail previews and full-screen image lightbox modal.
+Use **Node.js 22** with npm and a running **MongoDB** instance. Guest chat works without Redis, email credentials, or a Gemini key.
 
-### 📌 **Pin Messages & Search History**
-- **Pin Important Messages**: Pin any message (your own or your friend's) to the top of the chat window.
-- **Direct Message Tracing**: Click any pinned message in the top banner to smoothly scroll directly to that message with a glowing golden border ring.
-- **Expandable Pinned Panel**: View all pinned messages with full text, **Jump to** buttons, and individual unpin controls.
-- **In-Chat Search Bar**: Filter chat history live by keyword.
-
-### 📩 **Unread Counter Badges**
-- **Database & Socket Synced Badges**: Displays unread message badges (*`1 new msg`*, *`2 new msgs`*, *`5+ new msgs`*) on the sidebar friend items, pre-calculated from MongoDB on load and updated live via WebSockets.
-- **Auto-Clear**: Clicking a friend's chat room automatically clears the unread badge.
-
-### 🔒 **Passwordless & Guest Authentication**
-- **6-Digit Email OTP**: Passwordless sign-in via Nodemailer with Gmail SMTP integration.
-- **Instant Guest Mode**: Try Arthur immediately as a guest without creating an account.
-
-### 👑 **Super Admin Command Center**
-- **Dedicated Admin Portal**: Accessible via `/admin` or the floating shield icon with secret passkey protection.
-- **Live System Analytics**: Real-time metrics for total users, online count, total messages, and pending reports.
-- **User Management**: Ban, unban, or permanently delete user accounts with 1 click.
-- **Friendship Graph Linker**: Inspect who is friends with whom, break friendships, or forcefully link user A & B.
-- **Abuse Reports Oversight**: Review user reports submitted for spam or harassment.
-
-### 👤 **Custom Profile & Avatar Settings**
-- **Custom Display Name**: Edit your display name anytime with MongoDB persistence.
-- **Preset & Custom Avatars**: Choose from 6 curated DiceBear avatar presets or upload custom photos (base64).
-
----
-
-## 🛠️ Tech Stack & Architecture
-
-### **Frontend**
-- **Framework**: React.js (Create React App)
-- **Styling**: Tailwind CSS (Dark Glassmorphism UI)
-- **Icons**: Lucide React
-- **WebSockets**: Socket.io-client
-- **HTTP Client**: Axios
-
-### **Backend**
-- **Runtime**: Node.js (ES Modules)
-- **Framework**: Express.js
-- **Database**: MongoDB Atlas with Mongoose ODM
-- **Real-Time Engine**: Socket.IO (Multi-socket Set per user)
-- **Authentication**: JSON Web Tokens (JWT) & bcryptjs
-- **Email Service**: Nodemailer (Gmail SMTP)
-
----
-
-## 📁 Project Structure
-
-```
-Chat-Web2.0/
-├── frontend/                  # React Single Page Application
-│   ├── public/                # Static assets (logo.png, arthur-wordmark.png)
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── accounts/      # AuthModal, OtpVerify
-│   │   │   ├── admin/         # AdminDashboard
-│   │   │   └── chat/          # Sidebar, ChatArea, ProfileModal, ReportModal
-│   │   ├── contexts/          # AuthContext
-│   │   └── services/          # API, SocketService, AuthService
-│   ├── vercel.json            # SPA Client Routing Rewrites
-│   └── package.json
-│
-└── server/                    # Node.js Express & Socket.IO Server
-    ├── config/                # mongo.js, mailconfig.js
-    ├── controllers/           # authcontroller, user, chatmssg, adminController
-    ├── middlewares/           # verifytoken, rateLimiter
-    ├── models/                # user, chatroom, chatmssg, Report, otp
-    ├── routes/                # auth, user, chatmssg, admin
-    ├── index.js               # Entry Point & Socket.IO Event Handler
-    └── package.json
-```
-
----
-
-## ⚙️ Quick Start & Local Setup
-
-### **Prerequisites**
-- Node.js (`v18+` or `v22+`)
-- MongoDB (Local instance or MongoDB Atlas URI)
-
-### **1. Clone Repository**
 ```bash
-git clone https://github.com/atulyapandey/Arthur-Chat-App.git
-cd Arthur-Chat-App
+git clone https://github.com/incredible7777/Arthur-The-Chat-App.git
+cd Arthur-The-Chat-App
 ```
 
-### **2. Setup & Run Server**
+### 1. Configure both apps
+
+Create **`server/.env`**. Replace each secret with a different value generated by running `node -p "require('crypto').randomBytes(32).toString('hex')"`.
+
+```dotenv
+PORT=8080
+MONGO_URI=mongodb://127.0.0.1:27017
+MONGO_DB_NAME=Arthur
+JWT_SECRET=replace_with_a_random_value
+ADMIN_SECRET=replace_with_another_random_value
+```
+
+Create **`frontend/.env.local`** before starting React. Without these settings, the client connects to the hosted backend.
+
+```dotenv
+REACT_APP_API_URL=http://localhost:8080/api
+REACT_APP_SOCKET_URL=http://localhost:8080
+```
+
+### 2. Start two terminals
+
+Run each block from the repository root.
+
+**Terminal 1 · Express and Socket.IO**
+
 ```bash
 cd server
 npm install
-```
-
-Create a `.env` file inside `server/`:
-```env
-PORT=8080
-MONGO_URI=your_mongodb_connection_uri
-JWT_SECRET=your_super_secret_jwt_key
-
-# SMTP Email Configuration (Nodemailer)
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=your_gmail_address@gmail.com
-SMTP_PASS=your_16_digit_app_password
-SMTP_FROM="Arthur Verification <your_gmail_address@gmail.com>"
-
-# Admin Credentials
-ADMIN_SECRET=your_admin_secret_passkey
-ADMIN_EMAIL=your_admin_email@gmail.com
-```
-
-Start the backend server:
-```bash
 npm run dev
 ```
 
-### **3. Setup & Run Frontend**
+**Terminal 2 · React and Tailwind CSS**
+
 ```bash
-cd ../frontend
-npm install
+cd frontend
+npm ci --legacy-peer-deps
 npm start
 ```
 
-Open `http://localhost:3000` in your browser!
+> [!TIP]
+> Open [Arthur](http://localhost:3000) in a regular window and a private window. Choose **Continue as guest** in both. Search for the other guest's username, send a friend request, and accept it under **Requests**. Send a message to see both windows update.
+
+<details>
+<summary><strong>Optional services and environment variables</strong></summary>
+
+Add these settings to `server/.env` and restart the server.
+
+| Feature | Configuration |
+| --- | --- |
+| Scheduled delivery and guest cleanup | Set `REDIS_URL` to a Redis connection URL such as `redis://127.0.0.1:6379`. The server starts the BullMQ worker and schedules guest cleanup after 24 hours. Without the worker, guest records persist. |
+| Arthur AI | Set `GEMINI_API_KEY` for generated replies and summaries. For summaries, Arthur sends up to 15 recent messages to Gemini. Friend commands work without a key. |
+| Email codes | Set `BREVO_API_KEY`, `RESEND_API_KEY`, or both `SMTP_USER` and `SMTP_PASS` for Gmail. The [mail service](./server/services/mailservice.js) uses the first configured provider in that order. Verify the sender address for your provider. |
+| Admin access | Set `ADMIN_EMAIL` to the address that should receive admin access after email verification. |
+
+</details>
+
+## Time Capsules
+
+Choose the clock in the message composer to schedule a message up to **30 days** ahead. With Redis connected, try **In 15 seconds** and close the sender's tab. The server handles delivery.
+
+```mermaid
+sequenceDiagram
+    participant S as Sender
+    participant A as Arthur API
+    participant DB as MongoDB
+    participant Q as BullMQ + Redis
+    participant R as Recipient
+    S->>A: Schedule a message
+    A->>DB: Save as pending
+    A->>Q: Queue the message ID
+    A-->>S: Show in scheduled messages
+    Note over DB,Q: At the scheduled time
+    Q->>DB: Mark the message delivered
+    Q-->>R: Send via Socket.IO
+    Q-->>S: Update the sender's chat
+```
+
+Follow the implementation from the [message controller](./server/controllers/chatmssg.js) to the [queue worker](./server/queues/arthurQueue.js) and the [Socket.IO server](./server/index.js).
+
+## Deployment
+
+| Service | Root | Build | Start or output |
+| --- | --- | --- | --- |
+| Render · API | `server` | `npm install` | `npm start` |
+| Vercel · Web | `frontend` | `npm run build` | `build/` |
+
+- **Render** — Set the server variables above with a hosted MongoDB URI. Check the API at the service's root URL.
+- **Vercel** — Use `npm ci --legacy-peer-deps` to install dependencies. Set `REACT_APP_SOCKET_URL` to the server origin and `REACT_APP_API_URL` to the same origin with `/api` appended. The [Vercel rewrite](./frontend/vercel.json) handles direct visits to `/admin`.
+
+> [!IMPORTANT]
+> Before going public, ensure admin access uses only your own credentials and that verification codes stay out of server logs. Keep secrets in the server environment.
 
 ---
 
-## 🚀 Production Deployment
-
-### **Deploy Backend to Render (`render.com`)**
-1. Create a new **Web Service** on Render connected to your repository.
-2. Set **Root Directory**: `server`
-3. Set **Build Command**: `npm install`
-4. Set **Start Command**: `node index.js`
-5. Add all Environment Variables from your `.env` file.
-
-### **Deploy Frontend to Vercel (`vercel.com`)**
-1. Create a new project on Vercel connected to your repository.
-2. Set **Root Directory**: `frontend`
-3. Add Environment Variables:
-   - `REACT_APP_API_URL` ➔ `https://your-backend.onrender.com/api`
-   - `REACT_APP_SOCKET_URL` ➔ `https://your-backend.onrender.com`
-4. Deploy!
-
----
-
-## 👤 Author & Credits
-
-Designed, Architected, and Developed with ❤️ by **[Atulya](https://github.com/incredible7777)**.
-
----
-
-## 🛡️ License
-
-Distributed under the MIT License. See `LICENSE` for more information.
-
----
-
-<div align="center">
-  <sub>Built for real-time personalized messaging by <strong>Atulya</strong>.</sub>
-</div>
+<p align="center">
+  Built by <a href="https://github.com/incredible7777"><strong>Atulya</strong></a> &nbsp;·&nbsp; MIT License
+</p>
