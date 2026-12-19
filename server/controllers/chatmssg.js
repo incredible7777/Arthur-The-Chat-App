@@ -15,7 +15,11 @@ import {
   isQueueReady,
   enqueueScheduledMessage,
   cancelScheduledMessageJob,
+  enqueueMessageIndex,
+  enqueueMessageVectorDelete,
+  enqueueRoomBackfill,
 } from "../queues/arthurQueue.js";
+import { isVectorReady } from "../config/upstashVector.js";
 
 /**
  * Get or create a 1-on-1 Chat Room between two users
@@ -80,6 +84,9 @@ export const createMessage = async (req, res) => {
     // Feature 6: Append newly sent message to hot room cache (keeps latest 50)
     await appendCachedRoomMessage(chatRoomId, populatedMessage.toObject());
 
+    // Hybrid RAG: Queue background Qdrant indexing (does not block chat response)
+    enqueueMessageIndex(populatedMessage._id).catch(() => {});
+
     res.status(201).json(populatedMessage);
   } catch (error) {
     res.status(500).json({ message: "Failed to create message", error: error.message });
@@ -92,6 +99,19 @@ export const createMessage = async (req, res) => {
 export const getMessagesByRoom = async (req, res) => {
   try {
     const { chatRoomId } = req.params;
+
+    // Lazy auto-sync: If Upstash Vector hasn't indexed this room's old messages yet, backfill in background
+    if (isVectorReady()) {
+      ChatRoom.findById(chatRoomId)
+        .select("isVectorSynced")
+        .lean()
+        .then((room) => {
+          if (room && !room.isVectorSynced) {
+            enqueueRoomBackfill(chatRoomId).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
 
     // Feature 6: Serve hot chat history (latest 50 msgs) directly from Redis List if cached
     const cachedMessages = await getCachedRoomMessages(chatRoomId);
@@ -246,6 +266,9 @@ export const deleteMessage = async (req, res) => {
 
     // Feature 6: Invalidate room cache on unsend so deleted state reflects immediately
     await invalidateRoomMessagesCache(message.chatRoomId);
+
+    // Hybrid RAG: Remove unsent message from Qdrant so AI never references deleted messages
+    enqueueMessageVectorDelete(messageId).catch(() => {});
 
     res.status(200).json({ success: true, message });
   } catch (error) {

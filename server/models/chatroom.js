@@ -9,6 +9,11 @@ const chatRoomSchema = new mongoose.Schema(
         required: true,
       },
     ],
+    // Tracks whether older messages in this room have been synced to Qdrant
+    isVectorSynced: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: true,

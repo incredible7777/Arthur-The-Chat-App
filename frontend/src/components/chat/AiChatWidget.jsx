@@ -7,6 +7,8 @@ const AiChatWidget = ({
   currentUser,
   friends = [],
   activeChatMessages = [],
+  activeChatId = null,
+  activeRoomId = null,
   onRefreshFriends,
   isOpen,
   onToggle,
@@ -70,6 +72,8 @@ const AiChatWidget = ({
         prompt: text,
         friends,
         activeChatMessages,
+        activeChatId,
+        activeRoomId,
       });
 
       const aiReply = {

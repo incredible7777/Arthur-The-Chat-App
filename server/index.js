@@ -7,6 +7,7 @@ import dotenv from "dotenv";
 import "./config/mongo.js";
 import "./config/mailconfig.js";
 import { pubClient, subClient, isPubSubAvailable, waitForPubSubReady } from "./config/redis.js";
+import { ensureVectorReady } from "./config/upstashVector.js";
 import authRoutes from "./routes/auth.js";
 import userRoutes from "./routes/user.js";
 import chatMessageRoutes from "./routes/chatmssg.js";
@@ -132,7 +133,10 @@ app.set("disconnectBannedUser", async (bannedUser) => {
   }
 });
 
-// Start BullMQ background worker for Time-Capsules & 24h Guest Auto-Cleanup
+// Initialize Upstash Vector (non-blocking; falls back to MongoDB search if unset)
+ensureVectorReady();
+
+// Start BullMQ background worker for Time-Capsules, Guest Cleanup & Vector Indexing
 initArthurQueue({ emitToUser });
 
 // Main socket connection event

@@ -34,6 +34,9 @@ export const REDIS_KEYS = {
   // Feature 8: Arthur AI chat summary cache (String with 10m auto-expire)
   aiSummary: (chatRoomId, lastMsgId, msgCount) =>
     `arthur:ai:summary:${chatRoomId}:${lastMsgId}:${msgCount}`,
+
+  // Feature 9: Arthur AI Hybrid RAG memory answer cache (String with 5m auto-expire)
+  aiMemory: (userId, promptHash) => `arthur:ai:rag:${userId}:${promptHash}`,
 };
 
 // Default TTLs (in seconds)
@@ -44,6 +47,7 @@ export const REDIS_TTLS = {
   ROOM_CACHE: 3600,     // 1 hour for hot chat message history
   TYPING: 4,            // 4 seconds auto-expire for typing state
   AI_SUMMARY: 600,      // 10 minutes for cached AI chat summaries
+  AI_MEMORY: 300,       // 5 minutes for cached AI Hybrid RAG answers
 };
 
 // Skip caching individual messages with base64 blobs larger than 32 KB

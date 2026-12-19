@@ -15,11 +15,18 @@ import {
   incrementUnreadCount,
   invalidateRoomMessagesCache,
 } from "../services/redisService.js";
+import { isVectorReady } from "../config/upstashVector.js";
+import {
+  indexMessageInVector,
+  backfillRoomInVector,
+  deleteMessageFromVector,
+  deleteGuestVectors,
+} from "../services/vectorService.js";
 
 /**
  * Unified BullMQ Queue & Worker (`arthur-jobs`)
  *
- * Why a single Queue/Worker for both features?
+ * Why a single Queue/Worker for all background features?
  * - Upstash Free Tier allows 500k Redis commands/month.
  * - Running 1 Worker with tuned `stalledInterval` (60s) & `drainDelay` (15s)
  *   cuts idle Redis polling significantly compared to running multiple workers.
@@ -27,6 +34,9 @@ import {
  * Jobs handled:
  * 1. `deliver-scheduled-message` -> Unlocks & delivers a Time-Capsule at its exact timestamp.
  * 2. `cleanup-guest-user`        -> Deletes temporary `Guest_XXXX` accounts & their messages after 24h.
+ * 3. `index-message-vector`      -> Indexes newly sent/unlocked messages into Qdrant for Hybrid RAG.
+ * 4. `delete-message-vector`     -> Removes unsent messages from Qdrant so AI never reads deleted text.
+ * 5. `backfill-room-vectors`     -> Syncs all old messages of a room into Qdrant once on first open.
  */
 
 const QUEUE_NAME = "arthur-jobs";
@@ -34,6 +44,9 @@ const QUEUE_NAME = "arthur-jobs";
 export const JOB_NAMES = {
   DELIVER_SCHEDULED_MESSAGE: "deliver-scheduled-message",
   CLEANUP_GUEST_USER: "cleanup-guest-user",
+  INDEX_MESSAGE_VECTOR: "index-message-vector",
+  DELETE_MESSAGE_VECTOR: "delete-message-vector",
+  BACKFILL_ROOM_VECTORS: "backfill-room-vectors",
 };
 
 let arthurQueue = null;
@@ -111,6 +124,11 @@ export const initArthurQueue = async ({ emitToUser }) => {
           // Clear room history cache so next load includes the newly unlocked Time-Capsule
           await invalidateRoomMessagesCache(msg.chatRoomId);
 
+          // Index the unlocked Time-Capsule into Upstash Vector now that it is visible (never before unlock!)
+          await indexMessageInVector(messageId).catch((err) =>
+            console.warn("⚠️ Upstash Vector Time-Capsule index warning:", err.message)
+          );
+
           // Notify all room participants in real time
           const room = await ChatRoom.findById(msg.chatRoomId).select("members");
           if (room?.members) {
@@ -159,6 +177,7 @@ export const initArthurQueue = async ({ emitToUser }) => {
           await Promise.all(guestRooms.map((r) => invalidateRoomMessagesCache(r._id)));
 
           // 2. Delete all messages sent by the guest & clean up empty rooms
+          await deleteGuestVectors(uid);
           await ChatMessage.deleteMany({ sender: uid });
           await ChatRoom.updateMany({ members: uid }, { $pull: { members: uid } });
           await ChatRoom.deleteMany({ members: { $size: 0 } });
@@ -193,6 +212,35 @@ export const initArthurQueue = async ({ emitToUser }) => {
           await User.findByIdAndDelete(uid);
           console.log(`🧹 [GUEST CLEANUP] Deleted expired guest ${user.username} (${uid})`);
           return { cleaned: true, userId: uid };
+        }
+
+        /* --------------------------------------------------------------------
+         * JOB 3: INDEX SINGLE NEW MESSAGE INTO QDRANT (HYBRID RAG)
+         * ------------------------------------------------------------------ */
+        case JOB_NAMES.INDEX_MESSAGE_VECTOR: {
+          const { messageId } = job.data || {};
+          if (!messageId) return { skipped: "missing-messageId" };
+          const indexed = await indexMessageInVector(messageId);
+          return { indexed, messageId };
+        }
+
+        /* --------------------------------------------------------------------
+         * JOB 4: REMOVE UNSENT MESSAGE FROM UPSTASH VECTOR
+         * ------------------------------------------------------------------ */
+        case JOB_NAMES.DELETE_MESSAGE_VECTOR: {
+          const { messageId } = job.data || {};
+          if (!messageId) return { skipped: "missing-messageId" };
+          const deleted = await deleteMessageFromVector(messageId);
+          return { deleted, messageId };
+        }
+
+        /* --------------------------------------------------------------------
+         * JOB 5: BACKFILL OLD MESSAGES OF A ROOM INTO UPSTASH VECTOR (ONE-TIME)
+         * ------------------------------------------------------------------ */
+        case JOB_NAMES.BACKFILL_ROOM_VECTORS: {
+          const { chatRoomId } = job.data || {};
+          if (!chatRoomId) return { skipped: "missing-chatRoomId" };
+          return await backfillRoomInVector(chatRoomId);
         }
 
         default:
@@ -272,5 +320,92 @@ export const enqueueGuestCleanup = async ({
       delay: delayMs,
     }
   );
+  return true;
+};
+
+/**
+ * Queues a newly sent message for background Qdrant indexing (zero impact on chat latency).
+ * Falls back to non-blocking background execution if BullMQ/Redis is offline.
+ */
+export const enqueueMessageIndex = async (messageId) => {
+  if (!isVectorReady() || !messageId) return false;
+  const idStr = String(messageId);
+
+  if (isQueueReady()) {
+    await arthurQueue.add(
+      JOB_NAMES.INDEX_MESSAGE_VECTOR,
+      { messageId: idStr },
+      {
+        jobId: `vec-idx-${idStr}`,
+        removeOnComplete: 50,
+        removeOnFail: 20,
+      }
+    );
+    return true;
+  }
+
+  // Fallback if Redis is offline: run asynchronously without blocking the HTTP response
+  setImmediate(() => {
+    indexMessageInVector(idStr).catch((err) =>
+      console.warn("⚠️ Upstash Vector fallback index error:", err.message)
+    );
+  });
+  return true;
+};
+
+/**
+ * Queues removal of an unsent message from Upstash Vector.
+ */
+export const enqueueMessageVectorDelete = async (messageId) => {
+  if (!isVectorReady() || !messageId) return false;
+  const idStr = String(messageId);
+
+  if (isQueueReady()) {
+    await arthurQueue.add(
+      JOB_NAMES.DELETE_MESSAGE_VECTOR,
+      { messageId: idStr },
+      {
+        jobId: `vec-del-${idStr}`,
+        removeOnComplete: 50,
+        removeOnFail: 20,
+      }
+    );
+    return true;
+  }
+
+  setImmediate(() => {
+    deleteMessageFromVector(idStr).catch((err) =>
+      console.warn("⚠️ Upstash Vector fallback delete error:", err.message)
+    );
+  });
+  return true;
+};
+
+/**
+ * Queues a one-time background backfill of a room's old messages into Upstash Vector.
+ * Using `jobId: vec-backfill-<roomId>` automatically deduplicates concurrent opens.
+ */
+export const enqueueRoomBackfill = async (chatRoomId) => {
+  if (!isVectorReady() || !chatRoomId) return false;
+  const roomStr = String(chatRoomId);
+
+  if (isQueueReady()) {
+    await arthurQueue.add(
+      JOB_NAMES.BACKFILL_ROOM_VECTORS,
+      { chatRoomId: roomStr },
+      {
+        jobId: `vec-backfill-${roomStr}`,
+        removeOnComplete: true,
+        removeOnFail: 10,
+      }
+    );
+    return true;
+  }
+
+  setImmediate(() => {
+    backfillRoomInVector(roomStr).catch((err) =>
+      console.warn("⚠️ Upstash Vector fallback backfill error:", err.message)
+    );
+  });
   return true;
 };

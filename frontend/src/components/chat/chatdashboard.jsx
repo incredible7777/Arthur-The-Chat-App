@@ -533,6 +533,8 @@ const ChatDashboard = () => {
         currentUser={user}
         friends={friends}
         activeChatMessages={messages}
+        activeChatId={activeChat?._id || null}
+        activeRoomId={activeRoom?._id || null}
         onRefreshFriends={fetchData}
         isOpen={isAiOpen}
         onToggle={setIsAiOpen}
