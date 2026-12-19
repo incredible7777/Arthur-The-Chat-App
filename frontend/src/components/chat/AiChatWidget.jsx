@@ -74,6 +74,7 @@ const AiChatWidget = ({
         activeChatMessages,
         activeChatId,
         activeRoomId,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
       });
 
       const aiReply = {

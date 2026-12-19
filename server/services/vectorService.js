@@ -162,6 +162,7 @@ export const buildEmbeddingText = (msg, prevMsgs = []) => {
     typeof msg.sender === "object" ? msg.sender?.username || "User" : "User";
   const dateLabel = msg.createdAt
     ? new Date(msg.createdAt).toLocaleDateString("en-IN", {
+        timeZone: "Asia/Kolkata",
         day: "numeric",
         month: "short",
         year: "numeric",

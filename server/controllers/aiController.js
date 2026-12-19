@@ -6,7 +6,7 @@ import User from "../models/user.js";
  */
 export const handleAiChat = async (req, res) => {
   try {
-    const { prompt, friends, activeChatMessages, activeChatId, activeRoomId } = req.body;
+    const { prompt, friends, activeChatMessages, activeChatId, activeRoomId, timeZone } = req.body;
     const userId = req.user?.userId || req.user?.id;
 
     if (!prompt) {
@@ -35,6 +35,7 @@ export const handleAiChat = async (req, res) => {
       activeChatMessages: activeChatMessages || [],
       activeChatId: activeChatId || null,
       activeRoomId: activeRoomId || null,
+      timeZone: timeZone || "Asia/Kolkata",
     });
 
     // 1. Handle automated backend action: REMOVE_FRIEND

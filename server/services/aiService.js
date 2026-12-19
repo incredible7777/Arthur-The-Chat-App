@@ -18,6 +18,7 @@ export const processAiRequest = async ({
   activeChatMessages = [],
   activeChatId = null,
   activeRoomId = null,
+  timeZone = "Asia/Kolkata",
 }) => {
   const cleanPrompt = prompt.trim().toLowerCase();
 
@@ -199,6 +200,7 @@ export const processAiRequest = async ({
       friends,
       activeChatId,
       activeRoomId,
+      timeZone,
     });
     if (ragResult) {
       return ragResult;
@@ -243,9 +245,9 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
     memoryCues.some((cue) => cleanPrompt.includes(cue));
 
   let senderRole = "any";
-  if (/\b(did i|when i|i wished|i sent|maine)\b/i.test(cleanPrompt)) {
+  if (/\b(did i|when i|when was .* i |i send|i sent|i message|i messaged|i msg|i wished|my last|maine)\b/i.test(cleanPrompt)) {
     senderRole = "me";
-  } else if (/\b(did he|did she|he wish|she wish|he sent|she sent|usne)\b/i.test(cleanPrompt)) {
+  } else if (/\b(did he|did she|he wish|she wish|he send|he sent|she send|she sent|what he|what she|his last|her last|usne)\b/i.test(cleanPrompt)) {
     senderRole = "friend";
   }
 
@@ -441,6 +443,7 @@ const tryChatMemoryRag = async ({
   friends,
   activeChatId,
   activeRoomId,
+  timeZone = "Asia/Kolkata",
 }) => {
   const plan = await planChatMemoryQuery({ prompt, cleanPrompt, friends, activeChatId });
   if (!plan.needsChatHistory) {
@@ -509,9 +512,18 @@ const tryChatMemoryRag = async ({
     .select("_id")
     .lean();
 
+  const safeTimeZone = (() => {
+    try {
+      Intl.DateTimeFormat(undefined, { timeZone });
+      return timeZone;
+    } catch {
+      return "Asia/Kolkata";
+    }
+  })();
+
   const cacheSignature = crypto
     .createHash("sha256")
-    .update(`${chatRoomIds.join(",")}|${latestMsg?._id || "empty"}|${cleanPrompt}`)
+    .update(`${chatRoomIds.join(",")}|${latestMsg?._id || "empty"}|${safeTimeZone}|${cleanPrompt}`)
     .digest("hex")
     .slice(0, 16);
   const ragCacheKey = REDIS_KEYS.aiMemory(currentUserId, cacheSignature);
@@ -602,13 +614,14 @@ const tryChatMemoryRag = async ({
     };
   }
 
-  // Format retrieved messages with clear sender labels ("You" vs Friend) and exact dates
+  // Format retrieved messages with clear sender labels ("You" vs Friend) and exact local dates
   const formattedEvidence = evidence
     .map((m) => {
       const isMe = String(m.senderId) === currentUserId;
       const who = isMe ? `You (${user.username})` : m.senderName || "Friend";
       const when = m.createdAt
         ? new Date(Number(m.createdAt)).toLocaleString("en-IN", {
+            timeZone: safeTimeZone,
             day: "numeric",
             month: "short",
             year: "numeric",
@@ -621,6 +634,7 @@ const tryChatMemoryRag = async ({
     .join("\n");
 
   const todayStr = new Date().toLocaleDateString("en-IN", {
+    timeZone: safeTimeZone,
     day: "numeric",
     month: "short",
     year: "numeric",
