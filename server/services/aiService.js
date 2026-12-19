@@ -303,7 +303,10 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
  */
 const planChatMemoryQuery = async ({ prompt, cleanPrompt, friends, activeChatId }) => {
   const heuristic = buildHeuristicPlan(prompt, cleanPrompt, friends, activeChatId);
-  const apiKey = process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim();
+  const apiKey = (process.env.GEMINI_API_KEY || "")
+    .split(",")[0]
+    ?.replace(/["'\r\n]/g, "")
+    .trim();
 
   if (
     !apiKey ||
@@ -688,6 +691,32 @@ Instructions:
       .join("\n")}`,
   });
 
+  // If Gemini hit free-tier 429 quota, still show the retrieved timestamped chat matches instead of failing empty
+  if (aiResponse?.reply?.startsWith("⚠️") && evidence.length > 0) {
+    const previewLines = evidence
+      .slice(-6)
+      .map((m) => {
+        const isMe = String(m.senderId) === currentUserId;
+        const who = isMe ? `You (${user.username})` : m.senderName || "Friend";
+        const when = m.createdAt
+          ? new Date(Number(m.createdAt)).toLocaleString("en-IN", {
+              timeZone: safeTimeZone,
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+            })
+          : "";
+        return `• **[${when}] ${who}:** ${m.message}`;
+      })
+      .join("\n");
+
+    return {
+      reply: `⚠️ **Gemini quota is temporarily busy**, but here are the matching messages from your chat:\n\n${previewLines}`,
+      action: "NONE",
+    };
+  }
+
   const hasApiKey = Boolean(process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim());
   if (
     isRedisReady() &&
@@ -710,55 +739,72 @@ Instructions:
  * The Multi-Tier Gemini API Pipeline (queryGeminiOrFallback)
  */
 const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply }) => {
-  const apiKey = process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim();
+  // Support comma-separated GEMINI_API_KEY or optional GEMINI_API_KEY_BACKUP for quota rotation
+  const rawKeys = [
+    ...(process.env.GEMINI_API_KEY || "").split(","),
+    ...(process.env.GEMINI_API_KEY_BACKUP || "").split(","),
+  ]
+    .map((k) => k.replace(/["'\r\n]/g, "").trim())
+    .filter(Boolean);
 
-  if (apiKey) {
+  if (rawKeys.length > 0) {
     const fullPrompt = systemInstruction
       ? `${systemInstruction}\n\nUser Question: ${prompt}`
       : prompt;
 
-    const modelsToTry = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
+    // Each model has a separate free-tier quota bucket, so rotate across models on 429
+    const modelsToTry = [
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+    ];
     let lastError = null;
+    const rateLimitedModels = new Set();
 
-    // TIER 1: Official Google Generative AI SDK (10s timeout guard per model)
-    for (const modelName of modelsToTry) {
-      try {
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({ model: modelName });
+    for (const apiKey of rawKeys) {
+      rateLimitedModels.clear();
 
-        const result = await Promise.race([
-          model.generateContent(fullPrompt),
-          new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Gemini SDK (${modelName}) timeout`)), 10000)
-          ),
-        ]);
-        const text = result.response.text();
+      // TIER 1: Official Google Generative AI SDK (8s timeout guard per model)
+      for (const modelName of modelsToTry) {
+        try {
+          const genAI = new GoogleGenerativeAI(apiKey);
+          const model = genAI.getGenerativeModel({ model: modelName });
 
-        if (text) {
-          return {
-            reply: text,
-            action: "NONE",
-          };
-        }
-      } catch (error) {
-        console.error(`Gemini SDK (${modelName}) Error:`, error.message);
-        lastError = error;
-        if (error?.status === 429 || error?.message?.includes("429") || error?.message?.includes("quota")) {
-          break; // Don't waste extra seconds retrying an exhausted quota
+          const result = await Promise.race([
+            model.generateContent(fullPrompt),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error(`Gemini SDK (${modelName}) timeout`)), 8000)
+            ),
+          ]);
+          const text = result.response.text();
+
+          if (text) {
+            return {
+              reply: text,
+              action: "NONE",
+            };
+          }
+        } catch (error) {
+          console.error(`Gemini SDK (${modelName}) Error:`, error.message);
+          lastError = error;
+          if (
+            error?.status === 429 ||
+            error?.message?.includes("429") ||
+            error?.message?.includes("quota")
+          ) {
+            // Only skip Tier 2 for THIS model; keep trying the NEXT model's separate quota
+            rateLimitedModels.add(modelName);
+          }
         }
       }
-    }
 
-    const quotaHit =
-      lastError?.status === 429 ||
-      lastError?.message?.includes("429") ||
-      lastError?.message?.includes("quota");
-
-    // TIER 2: Direct Raw HTTPS REST API Fallback (10s timeout per call)
-    if (!quotaHit) {
+      // TIER 2: Direct Raw HTTPS REST API Fallback (skip models already 429'd on this key)
       for (const modelName of modelsToTry) {
+        if (rateLimitedModels.has(modelName)) continue;
+
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 10000);
+        const timer = setTimeout(() => controller.abort(), 8000);
         try {
           const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
           const res = await fetch(url, {
@@ -779,7 +825,6 @@ const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply 
           }
           if (res.status === 429) {
             lastError = { status: 429, message: data?.error?.message || "429 quota exceeded" };
-            break;
           }
         } catch (e) {
           console.error(`Gemini REST (${modelName}) Error:`, e.message);
