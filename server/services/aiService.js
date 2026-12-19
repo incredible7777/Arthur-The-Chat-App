@@ -258,7 +258,10 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
     messageType = "image";
   }
 
-  const isLatestQuery = /\b(last|latest|recent|newest|aakhri)\b/i.test(cleanPrompt);
+  const isLatestQuery =
+    /\b(last|latest|recent|newest|aakhri)\b/i.test(cleanPrompt) ||
+    /\b\d{1,2}:\d{2}\b/.test(cleanPrompt) ||
+    /\bat\s+\d{1,2}\s*(am|pm)\b/i.test(cleanPrompt);
 
   let daysBack = null;
   if (cleanPrompt.includes("today") || cleanPrompt.includes("aaj")) daysBack = 1;
@@ -296,8 +299,11 @@ const planChatMemoryQuery = async ({ prompt, cleanPrompt, friends, activeChatId 
   const heuristic = buildHeuristicPlan(prompt, cleanPrompt, friends, activeChatId);
   const apiKey = process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim();
 
-  // Fast path: if there's no API key or user clearly asks for last/latest message, skip extra LLM hop
-  if (!apiKey || heuristic.isLatestQuery) return heuristic;
+  // Fast path: skip extra Gemini planner hop if no API key, chronological/time query,
+  // or friend/active chat + memory intent are already clearly detected by heuristic
+  if (!apiKey || heuristic.isLatestQuery || (heuristic.needsChatHistory && (heuristic.friendName || activeChatId))) {
+    return heuristic;
+  }
 
   const friendNames = friends.map((f) => f.username).join(", ") || "None";
   const plannerPrompt = `You are a query router for a chat app AI assistant.
@@ -407,6 +413,7 @@ const searchMongoMessagesFallback = async ({
   }
 
   const docs = await ChatMessage.find(filter)
+    .select("chatRoomId sender message fileName messageType createdAt")
     .populate("sender", "username")
     .sort({ createdAt: -1 })
     .limit(limit)
@@ -577,7 +584,7 @@ const tryChatMemoryRag = async ({
       messageType: plan.messageType,
       startMs,
       keywords: plan.isLatestQuery ? [] : plan.keywords,
-      limit: 14,
+      limit: plan.isLatestQuery ? 25 : 14,
     }),
   ]);
 
@@ -591,7 +598,7 @@ const tryChatMemoryRag = async ({
 
   let evidence = Array.from(mergedMap.values())
     .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
-    .slice(-20);
+    .slice(plan.isLatestQuery ? -25 : -20);
 
   // If targeted search found nothing, include latest 10 messages of the room as extra context
   if (evidence.length === 0 && targetRooms.length === 1) {
@@ -695,13 +702,18 @@ const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply 
     const modelsToTry = ["gemini-3.5-flash", "gemini-3.5-flash-lite"];
     let lastError = null;
 
-    // TIER 1: Official Google Generative AI SDK
+    // TIER 1: Official Google Generative AI SDK (10s timeout guard per model)
     for (const modelName of modelsToTry) {
       try {
         const genAI = new GoogleGenerativeAI(apiKey);
         const model = genAI.getGenerativeModel({ model: modelName });
 
-        const result = await model.generateContent(fullPrompt);
+        const result = await Promise.race([
+          model.generateContent(fullPrompt),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error(`Gemini SDK (${modelName}) timeout`)), 10000)
+          ),
+        ]);
         const text = result.response.text();
 
         if (text) {
@@ -713,35 +725,49 @@ const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply 
       } catch (error) {
         console.error(`Gemini SDK (${modelName}) Error:`, error.message);
         lastError = error;
+        if (error?.status === 429 || error?.message?.includes("429") || error?.message?.includes("quota")) {
+          break; // Don't waste extra seconds retrying an exhausted quota
+        }
       }
     }
 
-    // TIER 2: Direct Raw HTTPS REST API Fallback (10s timeout per call)
-    for (const modelName of modelsToTry) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10000);
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: fullPrompt }] }],
-          }),
-          signal: controller.signal,
-        });
+    const quotaHit =
+      lastError?.status === 429 ||
+      lastError?.message?.includes("429") ||
+      lastError?.message?.includes("quota");
 
-        const data = await res.json();
-        if (res.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
-          return {
-            reply: data.candidates[0].content.parts[0].text,
-            action: "NONE",
-          };
+    // TIER 2: Direct Raw HTTPS REST API Fallback (10s timeout per call)
+    if (!quotaHit) {
+      for (const modelName of modelsToTry) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 10000);
+        try {
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: fullPrompt }] }],
+            }),
+            signal: controller.signal,
+          });
+
+          const data = await res.json();
+          if (res.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
+            return {
+              reply: data.candidates[0].content.parts[0].text,
+              action: "NONE",
+            };
+          }
+          if (res.status === 429) {
+            lastError = { status: 429, message: data?.error?.message || "429 quota exceeded" };
+            break;
+          }
+        } catch (e) {
+          console.error(`Gemini REST (${modelName}) Error:`, e.message);
+        } finally {
+          clearTimeout(timer);
         }
-      } catch (e) {
-        console.error(`Gemini REST (${modelName}) Error:`, e.message);
-      } finally {
-        clearTimeout(timer);
       }
     }
 

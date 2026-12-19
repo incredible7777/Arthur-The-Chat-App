@@ -68,10 +68,21 @@ const AiChatWidget = ({
     setLoading(true);
 
     try {
+      // Strip heavy base64 image/fileUrl blobs before calling AI (keeps payload < 5KB instead of MBs!)
+      const lightweightChatMessages = (activeChatMessages || []).slice(-20).map((m) => ({
+        _id: m._id,
+        chatRoomId: m.chatRoomId,
+        sender: typeof m.sender === "object" ? { username: m.sender?.username, _id: m.sender?._id } : m.sender,
+        message: m.message,
+        fileName: m.fileName,
+        messageType: m.messageType,
+        createdAt: m.createdAt,
+      }));
+
       const res = await API.post("/ai/chat", {
         prompt: text,
         friends,
-        activeChatMessages,
+        activeChatMessages: lightweightChatMessages,
         activeChatId,
         activeRoomId,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",

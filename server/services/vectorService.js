@@ -283,6 +283,7 @@ export const indexMessageInVector = async (messageId) => {
   if (!isVectorReady() || !messageId) return false;
 
   const msg = await ChatMessage.findById(messageId)
+    .select("chatRoomId sender message fileName messageType createdAt replyTo isDeleted isScheduled")
     .populate("sender", "username")
     .lean();
 
@@ -295,6 +296,7 @@ export const indexMessageInVector = async (messageId) => {
     isScheduled: { $ne: true },
     createdAt: { $lt: msg.createdAt },
   })
+    .select("sender message fileName")
     .populate("sender", "username")
     .sort({ createdAt: -1 })
     .limit(2)
@@ -322,6 +324,7 @@ export const backfillRoomInVector = async (chatRoomId) => {
     isDeleted: { $ne: true },
     isScheduled: { $ne: true },
   })
+    .select("chatRoomId sender message fileName messageType createdAt replyTo isDeleted isScheduled")
     .populate("sender", "username")
     .sort({ createdAt: 1 })
     .lean();

@@ -12,11 +12,13 @@ export const handleAiChat = async (req, res) => {
     if (!prompt) {
       return res.status(400).json({ message: "Prompt is required" });
     }
-    // Fetch user and populate their friends
+    // Fetch user and populate their friends (exclude unnecessary large fields)
     let currentUser = null;
     if (userId && userId !== "guest_user") {
       try {
-        currentUser = await User.findById(userId).populate("friends", "username avatar isOnline");
+        currentUser = await User.findById(userId)
+          .select("username avatar isBanned friends")
+          .populate("friends", "username avatar isOnline");
       } catch (e) {
         console.warn("User lookup warning:", e.message);
       }
