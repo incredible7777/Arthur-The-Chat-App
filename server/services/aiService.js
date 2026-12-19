@@ -100,7 +100,7 @@ export const processAiRequest = async ({
 
   // 3. Detect Intent: Add Friend / Follow ➕
   if (!looksLikeQuestion) {
-    const addKeywords = ["add friend", "follow ", "add user ", "send friend request to ", "add "];
+    const addKeywords = ["add friend", "follow ", "add user ", "send friend request to ","add "];
     for (const keyword of addKeywords) {
       if (cleanPrompt.includes(keyword)) {
         const parts = cleanPrompt.split(keyword);
@@ -218,31 +218,30 @@ export const processAiRequest = async ({
 };
 
 /* ============================================================================
- * HYBRID RAG PIPELINE (Qdrant Dense+Sparse RRF + MongoDB Fallback + Grounding)
+ * HYBRID RAG PIPELINE ( Dense+Sparse RRF + MongoDB Fallback + Grounding)
  * ========================================================================== */
 
+const QUERY_STOP_WORDS = new Set([
+  "what", "when", "where", "who", "whom", "which", "why", "how", "tell", "show",
+  "did", "does", "do", "was", "were", "is", "are", "am", "be", "been", "have",
+  "has", "had", "can", "could", "would", "will", "shall", "should", "the", "a",
+  "an", "and", "or", "but", "for", "from", "with", "about", "into", "onto",
+  "this", "that", "these", "those", "there", "here", "msg", "mssg", "message",
+  "messages", "chat", "send", "sent", "kya", "kab", "kaun", "kaise", "hai", "tha",
+]);
+
 /**
- * Heuristic fallback query planner used if Gemini API key is missing or JSON fails.
+ * Heuristic structural query planner (topic-agnostic — no hardcoded domain topics).
+ * Extracts structural filters only: friend name, sender role, attachment type,
+ * time/recency intent, and date window. Topic semantics are handled by Hybrid Vector RAG.
  */
 const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = null) => {
   const matchedFriend = friends.find((f) =>
     cleanPrompt.includes(f.username.toLowerCase())
   );
 
-  const memoryCues = [
-    "bday", "birthday", "wish", "wished", "janamdin", "chat", "message", "msg",
-    "sent", "send", "shared", "pdf", "file", "photo", "image", "link", "plan",
-    "said", "told", "asked", "remember", "when did", "did he", "did she", "did i",
-    "kab", "bheja", "bola", "tha", "yesterday", "last week", "last month",
-  ];
-
   const mentionsPronounWithActiveChat =
     Boolean(activeChatId) && /\b(he|she|him|her|his|we|our|us)\b/i.test(cleanPrompt);
-
-  const needsChatHistory =
-    Boolean(matchedFriend) ||
-    mentionsPronounWithActiveChat ||
-    memoryCues.some((cue) => cleanPrompt.includes(cue));
 
   let senderRole = "any";
   if (/\b(did i|when i|when was .* i |i send|i sent|i message|i messaged|i msg|i wished|my last|maine)\b/i.test(cleanPrompt)) {
@@ -269,15 +268,20 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
   else if (cleanPrompt.includes("last week") || cleanPrompt.includes("this week")) daysBack = 7;
   else if (cleanPrompt.includes("last month") || cleanPrompt.includes("this month")) daysBack = 31;
 
+  // Structural cues only (works for any topic without hardcoding words like "birthday")
+  const needsChatHistory =
+    Boolean(matchedFriend) ||
+    mentionsPronounWithActiveChat ||
+    isLatestQuery ||
+    messageType !== "any" ||
+    Boolean(daysBack) ||
+    /\b(chat|message|messages|msg|mssg|remember|told|said|asked|shared)\b/i.test(cleanPrompt);
+
+  // Extract clean non-stopword terms for MongoDB fallback when Vector DB is unavailable
   const rawKeywords = cleanPrompt
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)
-    .filter((w) => w.length >= 3);
-
-  // Expand common birthday/wish terms so keyword fallback catches short Hinglish messages too
-  if (cleanPrompt.includes("bday") || cleanPrompt.includes("birthday") || cleanPrompt.includes("wish")) {
-    rawKeywords.push("bday", "birthday", "hbd", "wish", "happy", "janamdin");
-  }
+    .filter((w) => w.length >= 3 && !QUERY_STOP_WORDS.has(w));
 
   return {
     needsChatHistory,
@@ -292,16 +296,22 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
 };
 
 /**
- * Step 1: Uses one fast Gemini call (3.5s max) only when needed to refine filters.
- * Avoids multi-tier retry delays so AI responses stay snappy and never time out.
+ * Step 1: Decides whether the prompt needs chat history and extracts structural filters.
+ * - Fast-paths when friend/pronoun/time/file intent is already clear structurally.
+ * - Otherwise uses a fast 3.5s Gemini router so ANY random topic question works
+ *   without relying on hardcoded topic keywords.
  */
 const planChatMemoryQuery = async ({ prompt, cleanPrompt, friends, activeChatId }) => {
   const heuristic = buildHeuristicPlan(prompt, cleanPrompt, friends, activeChatId);
   const apiKey = process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim();
 
-  // Fast path: skip extra Gemini planner hop if no API key, chronological/time query,
-  // or friend/active chat + memory intent are already clearly detected by heuristic
-  if (!apiKey || heuristic.isLatestQuery || (heuristic.needsChatHistory && (heuristic.friendName || activeChatId))) {
+  if (
+    !apiKey ||
+    heuristic.isLatestQuery ||
+    heuristic.friendName ||
+    heuristic.messageType !== "any" ||
+    (heuristic.needsChatHistory && activeChatId)
+  ) {
     return heuristic;
   }
 
@@ -563,32 +573,40 @@ const tryChatMemoryRag = async ({
     }
   }
 
-  // For "last / latest message" queries, read latest messages directly by createdAt DESC
-  const [vectorHits, mongoHits] = await Promise.all([
-    isVectorReady() && !plan.isLatestQuery
-      ? hybridSearchVector({
-          query: plan.searchQuery || prompt,
-          chatRoomIds,
-          senderId: senderIdFilter,
-          messageType: plan.messageType,
-          startMs,
-          limit: 14,
-        }).catch((err) => {
-          console.warn("⚠️ Upstash Vector search fallback:", err.message);
-          return [];
-        })
-      : Promise.resolve([]),
-    searchMongoMessagesFallback({
-      chatRoomIds,
-      senderIdFilter,
-      messageType: plan.messageType,
-      startMs,
-      keywords: plan.isLatestQuery ? [] : plan.keywords,
-      limit: plan.isLatestQuery ? 25 : 14,
-    }),
-  ]);
+  // Standard Hybrid RAG retrieval:
+  // 1) Chronological / time / attachment queries -> MongoDB indexed query
+  // 2) Any semantic / random topic question -> Upstash Vector Hybrid (Dense + BM25 + RRF) primary,
+  //    with MongoDB keyword search only as a fallback when Vector DB isn't ready or returns < 3 hits
+  const vectorActive = isVectorReady() && !plan.isLatestQuery;
+  const vectorHits = vectorActive
+    ? await hybridSearchVector({
+        query: plan.searchQuery || prompt,
+        chatRoomIds,
+        senderId: senderIdFilter,
+        messageType: plan.messageType,
+        startMs,
+        limit: 15,
+      }).catch((err) => {
+        console.warn("⚠️ Upstash Vector search fallback:", err.message);
+        return [];
+      })
+    : [];
 
-  // Merge & deduplicate by messageId, preserving chronological order
+  const needsMongoFallback =
+    !vectorActive || plan.messageType !== "any" || vectorHits.length < 3;
+
+  const mongoHits = needsMongoFallback
+    ? await searchMongoMessagesFallback({
+        chatRoomIds,
+        senderIdFilter,
+        messageType: plan.messageType,
+        startMs,
+        keywords: plan.isLatestQuery ? [] : plan.keywords,
+        limit: plan.isLatestQuery ? 25 : 14,
+      })
+    : [];
+
+  // Merge (preserving Vector RRF rank priority first), deduplicate, then sort chronologically
   const mergedMap = new Map();
   for (const hit of [...vectorHits, ...mongoHits]) {
     if (hit?.messageId && !mergedMap.has(hit.messageId)) {
@@ -597,8 +615,8 @@ const tryChatMemoryRag = async ({
   }
 
   let evidence = Array.from(mergedMap.values())
-    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
-    .slice(plan.isLatestQuery ? -25 : -20);
+    .slice(0, plan.isLatestQuery ? 25 : 18)
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
 
   // If targeted search found nothing, include latest 10 messages of the room as extra context
   if (evidence.length === 0 && targetRooms.length === 1) {
