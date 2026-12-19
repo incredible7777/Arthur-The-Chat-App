@@ -256,6 +256,8 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
     messageType = "image";
   }
 
+  const isLatestQuery = /\b(last|latest|recent|newest|aakhri)\b/i.test(cleanPrompt);
+
   let daysBack = null;
   if (cleanPrompt.includes("today") || cleanPrompt.includes("aaj")) daysBack = 1;
   else if (cleanPrompt.includes("yesterday") || cleanPrompt.includes("kal")) daysBack = 2;
@@ -274,23 +276,26 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
 
   return {
     needsChatHistory,
+    isLatestQuery,
     friendName: matchedFriend?.username || null,
     senderRole,
     searchQuery: prompt,
-    keywords: Array.from(new Set(rawKeywords)).slice(0, 8),
+    keywords: isLatestQuery ? [] : Array.from(new Set(rawKeywords)).slice(0, 8),
     messageType,
     daysBack,
   };
 };
 
 /**
- * Step 1: Uses Gemini (with heuristic fallback) to decide whether the prompt
- * needs chat history and extract structured filters (`friendName`, `senderRole`, `keywords`, etc.).
+ * Step 1: Uses one fast Gemini call (3.5s max) only when needed to refine filters.
+ * Avoids multi-tier retry delays so AI responses stay snappy and never time out.
  */
 const planChatMemoryQuery = async ({ prompt, cleanPrompt, friends, activeChatId }) => {
   const heuristic = buildHeuristicPlan(prompt, cleanPrompt, friends, activeChatId);
   const apiKey = process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim();
-  if (!apiKey) return heuristic;
+
+  // Fast path: if there's no API key or user clearly asks for last/latest message, skip extra LLM hop
+  if (!apiKey || heuristic.isLatestQuery) return heuristic;
 
   const friendNames = friends.map((f) => f.username).join(", ") || "None";
   const plannerPrompt = `You are a query router for a chat app AI assistant.
@@ -303,34 +308,47 @@ Decide if the user is asking about their personal chat history/messages (wishes,
 Return ONLY valid JSON with these exact keys (no markdown):
 {
   "needsChatHistory": boolean,
+  "isLatestQuery": boolean,
   "friendName": string or null,
   "senderRole": "me" | "friend" | "any",
-  "searchQuery": string (expanded semantic query with English/Hinglish synonyms),
-  "keywords": string[] (3-6 short exact keywords/stems to match in DB),
+  "searchQuery": string,
+  "keywords": string[],
   "messageType": "file" | "image" | "any",
   "daysBack": number or null
 }`;
 
-  const res = await queryGeminiOrFallback({
-    prompt: plannerPrompt,
-    systemInstruction: "Output strictly valid JSON only. No backticks, no prose.",
-    fallbackReply: "",
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
 
   try {
-    const raw = (res?.reply || "").replace(/```json|```/gi, "").trim();
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent?key=${apiKey}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `Output strictly valid JSON only.\n\n${plannerPrompt}` }] }],
+      }),
+      signal: controller.signal,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const raw = text.replace(/```json|```/gi, "").trim();
     const parsed = JSON.parse(raw);
+
     if (typeof parsed.needsChatHistory === "boolean") {
       return {
         needsChatHistory: parsed.needsChatHistory,
+        isLatestQuery: Boolean(parsed.isLatestQuery || heuristic.isLatestQuery),
         friendName: parsed.friendName || heuristic.friendName,
         senderRole: ["me", "friend", "any"].includes(parsed.senderRole)
           ? parsed.senderRole
           : heuristic.senderRole,
         searchQuery: parsed.searchQuery || prompt,
-        keywords: Array.isArray(parsed.keywords) && parsed.keywords.length > 0
-          ? parsed.keywords.slice(0, 8)
-          : heuristic.keywords,
+        keywords:
+          Array.isArray(parsed.keywords) && parsed.keywords.length > 0
+            ? parsed.keywords.slice(0, 8)
+            : heuristic.keywords,
         messageType: ["file", "image", "any"].includes(parsed.messageType)
           ? parsed.messageType
           : heuristic.messageType,
@@ -338,7 +356,9 @@ Return ONLY valid JSON with these exact keys (no markdown):
       };
     }
   } catch {
-    // Fall back silently to heuristic planner if JSON parsing fails
+    // Fall back silently to heuristic planner on timeout or JSON parse failure
+  } finally {
+    clearTimeout(timer);
   }
 
   return heuristic;
@@ -507,23 +527,26 @@ const tryChatMemoryRag = async ({
     }
   }
 
-  // Lazy auto-sync: Backfill up to 3 unsynced rooms so old messages work on first ask!
-  if (isVectorReady()) {
-    const unsyncedRooms = targetRooms.filter((r) => !r.isVectorSynced).slice(0, 3);
+  // Lazy auto-sync: Kick off backfill for unsynced rooms, but never block AI response > 2.5s
+  if (isVectorReady() && !plan.isLatestQuery) {
+    const unsyncedRooms = targetRooms.filter((r) => !r.isVectorSynced).slice(0, 2);
     if (unsyncedRooms.length > 0) {
-      await Promise.all(
-        unsyncedRooms.map((r) =>
-          backfillRoomInVector(r._id).catch((err) =>
-            console.warn("⚠️ Lazy room backfill error:", err.message)
+      await Promise.race([
+        Promise.all(
+          unsyncedRooms.map((r) =>
+            backfillRoomInVector(r._id).catch((err) =>
+              console.warn("⚠️ Lazy room backfill error:", err.message)
+            )
           )
-        )
-      );
+        ),
+        new Promise((resolve) => setTimeout(resolve, 2500)),
+      ]);
     }
   }
 
-  // Run Upstash Vector Hybrid Search (Dense + BM25 Sparse RRF) + MongoDB Search in parallel
+  // For "last / latest message" queries, read latest messages directly by createdAt DESC
   const [vectorHits, mongoHits] = await Promise.all([
-    isVectorReady()
+    isVectorReady() && !plan.isLatestQuery
       ? hybridSearchVector({
           query: plan.searchQuery || prompt,
           chatRoomIds,
@@ -541,7 +564,7 @@ const tryChatMemoryRag = async ({
       senderIdFilter,
       messageType: plan.messageType,
       startMs,
-      keywords: plan.keywords,
+      keywords: plan.isLatestQuery ? [] : plan.keywords,
       limit: 14,
     }),
   ]);
@@ -679,8 +702,10 @@ const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply 
       }
     }
 
-    // TIER 2: Direct Raw HTTPS REST API Fallback
+    // TIER 2: Direct Raw HTTPS REST API Fallback (10s timeout per call)
     for (const modelName of modelsToTry) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
         const res = await fetch(url, {
@@ -689,6 +714,7 @@ const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply 
           body: JSON.stringify({
             contents: [{ parts: [{ text: fullPrompt }] }],
           }),
+          signal: controller.signal,
         });
 
         const data = await res.json();
@@ -700,6 +726,8 @@ const queryGeminiOrFallback = async ({ prompt, systemInstruction, fallbackReply 
         }
       } catch (e) {
         console.error(`Gemini REST (${modelName}) Error:`, e.message);
+      } finally {
+        clearTimeout(timer);
       }
     }
 
