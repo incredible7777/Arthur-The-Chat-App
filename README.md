@@ -1,66 +1,186 @@
 <div align="center">
-  <img src="./frontend/public/arthur-logo.png" width="96" height="96" alt="" />
+  <img src="./frontend/public/arthur-logo.png" width="88" height="88" alt="Arthur logo" />
   <h1>Arthur</h1>
-  <p><strong>One-to-one chat with scheduled messages and AI recaps.</strong></p>
+  <p><strong>Real-time, one-to-one chat with AI search and scheduled delivery.</strong></p>
+  <p>Find a decision buried in an old chat, catch up in a few bullets, or schedule a birthday message for midnight.</p>
+  <p>
+    <a href="https://arthur-the-chat-app.vercel.app/"><strong>Open Arthur ↗</strong></a> &nbsp;·&nbsp;
+    <a href="#run-locally">Run locally</a> &nbsp;·&nbsp;
+    <a href="#chat-memory">Chat memory</a> &nbsp;·&nbsp;
+    <a href="#time-capsules">Time Capsules</a> &nbsp;·&nbsp;
+    <a href="#architecture">Architecture</a>
+  </p>
   <p>
     <img src="https://img.shields.io/badge/React_18-24242B?style=flat-square&amp;logo=react&amp;logoColor=61DAFB" alt="React 18" />
     <img src="https://img.shields.io/badge/Node.js-24242B?style=flat-square&amp;logo=nodedotjs&amp;logoColor=83CD79" alt="Node.js" />
     <img src="https://img.shields.io/badge/Socket.IO-24242B?style=flat-square&amp;logo=socketdotio&amp;logoColor=F7F0E3" alt="Socket.IO" />
     <img src="https://img.shields.io/badge/MongoDB-24242B?style=flat-square&amp;logo=mongodb&amp;logoColor=68D391" alt="MongoDB" />
     <img src="https://img.shields.io/badge/Redis-24242B?style=flat-square&amp;logo=redis&amp;logoColor=FF7164" alt="Redis" />
-  </p>
-  <p>
-    <a href="#features">Features</a> &nbsp;·&nbsp;
-    <a href="#run-locally">Run locally</a> &nbsp;·&nbsp;
-    <a href="#time-capsules">Time Capsules</a> &nbsp;·&nbsp;
-    <a href="#deployment">Deployment</a>
+    <img src="https://img.shields.io/badge/Gemini-24242B?style=flat-square&amp;logo=googlegemini&amp;logoColor=94AEFF" alt="Google Gemini" />
   </p>
 </div>
 
+## Try Arthur
+
+Open [Arthur](https://arthur-the-chat-app.vercel.app/) in a regular window and a private window. Choose **Continue as guest** in both to try the app with two independent accounts.
+
+1. **Connect the guests.** Find each username at the bottom of the sidebar. Select **Add friend**, search for the other guest, and send a request. Accept it under **Requests** in the other window.
+2. **Make a plan.** Send “Let's meet at the library at 4 PM.” Reply from the other window with “Let's meet at the library at 5 PM instead.” Pin the reply and watch the first window update.
+3. **Check the decision.** Open **Arthur AI** and ask “What time did we agree to meet at the library?” Compare the retrieved messages or Gemini's answer with the pinned reply.
+4. **Send a Time Capsule.** With Redis enabled, type a reminder, select the clock, choose **In 15 seconds**, and click **Schedule message**. Close the sender's tab and watch for delivery in the other window.
+
 ## Features
 
-| Feature | What you can do |
+| Area | What you can do |
 | --- | --- |
-| [Messaging](./frontend/src/components/chat/chatdashboard.jsx) | See who's online, who's typing, and when a message is read. Quote a reply, react, or unsend a message. |
-| [Time Capsules](#time-capsules) | Write a birthday message now, schedule it for midnight, and cancel it any time before delivery. |
-| [Arthur AI](./server/services/aiService.js) | Ask `Show my friends` to see who's online. With Gemini enabled, draft replies or summarize the last 15 messages in a chat. |
-| [Files and history](./frontend/src/components/chat/chatarea.jsx) | Preview photos, share files up to 10 MB, search by text or filename, and jump back to pinned messages. |
-| [Accounts](./frontend/src/components/accounts) | Sign in with a six-digit email code or join as a guest. Set a display name and avatar, then find friends by name or email. |
-| [Moderation](./frontend/src/components/admin/AdminDashboard.jsx) | Review reports, manage accounts and friendships, and see usage counts at `/admin`. |
+| [Accounts and friends](./frontend/src/components/accounts) | Sign in with a six-digit email code, change your name or avatar, search by username or email, and manage friend requests. |
+| [Live chat](./frontend/src/components/chat/chatdashboard.jsx) | See online status, typing indicators, unread counts and read receipts. Stay online across multiple tabs. |
+| [Messages and media](./frontend/src/components/chat/chatarea.jsx) | Swipe to reply, react, pin, jump to a pinned message or unsend. Preview photos, share documents and search loaded messages by text or filename. |
+| [Arthur AI](#chat-memory) | Ask about past conversations, locate shared files, summarize recent messages, draft replies and manage friends. |
+| [Time Capsules](#time-capsules) | Schedule text, images or documents up to **30 days** ahead. View and cancel pending messages from the chat. |
+| [Moderation](./frontend/src/components/admin/AdminDashboard.jsx) | Report a user from chat. Review reports, usage counts, accounts, bans and friendships in the admin dashboard at `/admin`. |
+
+## Chat memory
+
+A question about **the last file** needs a timestamp. A question about **a change of plans** needs the surrounding conversation. [Arthur AI](./server/services/aiService.js) chooses how to search based on the question.
+
+| Try in an open chat | How Arthur handles it |
+| --- | --- |
+| “When did I last send a file?” | Filters by room, sender and attachment type, then reads the newest matches directly from MongoDB. |
+| “What did we decide about the trip?” | Searches by meaning and keywords on a hybrid Upstash Vector index. MongoDB supplies matches if the index is unavailable or returns fewer than three results. |
+| “Summarize chat” | Asks Gemini to condense up to **15 recent messages** from the active chat into two or three bullet points. |
+| “Show my friends” | Lists friends and online status without calling Gemini. `Add user <username>` sends a request and `Unfriend <username>` removes a friend. |
+
+### How retrieval works
+
+Arthur uses **retrieval-augmented generation (RAG)** to answer history questions. The [chat widget](./frontend/src/components/chat/AiChatWidget.jsx) sends the prompt, active conversation, browser time zone and up to 20 recent messages to the API. The server can search further back than this window.
+
+1. **Choose the search scope.** The server loads rooms the signed-in user belongs to. It can narrow the search by friend, active chat, sender, attachment type and time window. It also recognizes Hinglish cues such as `maine`, `usne` and `aakhri`.
+2. **Find relevant messages.** Recency queries go straight to MongoDB. On a hybrid index, Upstash combines semantic and keyword rankings using reciprocal rank fusion. Attachment searches also check MongoDB.
+3. **Reconstruct the conversation.** Arthur removes duplicate message IDs, puts the results in chronological order and labels each message with its sender and local time. If a search in one room finds nothing, it checks the ten most recent messages for context.
+4. **Answer from the evidence.** Arthur asks Gemini to use only the retrieved messages. Without a Gemini key, it can show matching snippets. Redis caches history answers for **5 minutes** and summaries for **10 minutes**. Both cache keys include the latest message ID.
+
+<details>
+<summary><strong>What gets indexed?</strong></summary>
+
+The [vector service](./server/services/vectorService.js) skips deleted messages, pending Time Capsules and short fillers such as “ok”. To give a reply like “Make it 5 instead” context, it includes the quoted text or up to two preceding messages.
+
+- New messages can be indexed in the background. Opening an unsynced room triggers a backfill in batches of **40**. Unsending a message requests its removal from the index.
+- Arthur searches attachment names and metadata. It does not read the contents of uploaded documents.
+- The [Upstash client](./server/config/upstashVector.js) detects the index type at startup. Hosted indexes generate embeddings in Upstash. Custom indexes use Gemini for dense embeddings and, in hybrid mode, compute sparse keyword vectors locally.
+
+</details>
+
+## Time Capsules
+
+Pick a local date and time between **5 seconds and 30 days** ahead. The browser sends an ISO timestamp. The [message controller](./server/controllers/chatmssg.js) marks the message as pending in MongoDB and hides it from normal chat history. The queue receives the message ID and delay.
+
+```mermaid
+sequenceDiagram
+    participant S as Sender
+    participant A as Arthur API
+    participant M as MongoDB
+    participant W as BullMQ + Redis
+    participant R as Recipient
+    S->>A: Schedule a message
+    A->>M: Save as pending
+    A->>W: Queue the message ID with a delay
+    A-->>S: Show in scheduled list
+    Note over M,W: The worker picks up the job when due
+    W->>M: Check the message is still pending
+    W->>M: Record delivery time and clear pending flag
+    W-->>R: getMessage via Socket.IO
+    W-->>S: scheduledMessageDelivered if connected
+```
+
+The sender can cancel a pending message, which removes the job and its MongoDB record. On delivery the [worker](./server/queues/arthurQueue.js) clears the room cache, updates unread counts and indexes the message if search is enabled. An offline recipient can read it when they reopen the chat.
+
+The worker runs inside the Node.js server. **The sender can go offline.** Delivery can be late if the worker is asleep or disconnected from Redis.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    UI["React 18 + Tailwind CSS"]
+    UI -->|HTTP| API["Express API"]
+    UI <--> IO["Socket.IO"]
+    API --> DB[("MongoDB")]
+    API --> AI["Arthur AI"]
+    API --> Q["BullMQ worker"]
+    Q --> DB
+    IO <--> R[("Redis")]
+    Q <--> R
+    Q -->|Delivery| IO
+    AI -->|History| DB
+    AI --> V["Upstash Vector"]
+    AI --> G["Google Gemini"]
+```
+
+### Real-time delivery
+
+- **Save before broadcasting.** The [chat dashboard](./frontend/src/components/chat/chatdashboard.jsx) posts to `/api/message/send`. Once MongoDB returns a saved message, the client emits `sendMessage` with its ID. The open chat uses that ID to ignore duplicate `getMessage` events.
+- **Track each tab.** The [Socket.IO server](./server/index.js) keeps a set of socket IDs per user. Closing one tab removes one ID. Friends see the user go offline when the last socket disconnects. Redis Pub/Sub routes events across server instances.
+- **Cache recent messages.** The [Redis service](./server/services/redisService.js) caches up to 50 messages per room for one hour, skips large media payloads and tracks unread counts by sender. MongoDB holds the conversation history.
+
+### Background work
+
+One [BullMQ queue](./server/queues/arthurQueue.js), `arthur-jobs`, handles scheduled delivery, guest cleanup, message indexing, removal from the index and room backfills. Failed jobs get up to **three attempts** with exponential backoff starting at five seconds.
+
+When a guest joins with the queue running, Arthur schedules cleanup **24 hours** later. The worker removes the guest account, its sent messages, friend links and associated search entries. Use an email account for conversations you want to keep.
+
+<details>
+<summary><strong>API and source guide</strong></summary>
+
+Express and Socket.IO share one HTTP server. The [API client](./frontend/src/services/api.js) sends the session JWT as a bearer token. The [socket client](./frontend/src/services/socketservice.js) passes it in the connection handshake.
+
+| Routes | Responsibility | Implementation |
+| --- | --- | --- |
+| [`/api/auth`](./server/routes/auth.js) | Request and verify email codes, create guest sessions | [Auth controller](./server/controllers/authcontroller.js) |
+| [`/api/user`](./server/routes/user.js) | Profiles, user search, friend requests and reports | [User controller](./server/controllers/user.js) |
+| [`/api/message`](./server/routes/chatmssg.js) | Rooms, history, sending, scheduling, read receipts, reactions and pins | [Message controller](./server/controllers/chatmssg.js) |
+| [`/api/ai`](./server/routes/ai.js) | Handle prompts and apply friend actions | [AI controller](./server/controllers/aiController.js) |
+| [`/api/admin`](./server/routes/admin.js) | Statistics, reports and account management | [Admin controller](./server/controllers/adminController.js) |
+
+The [Mongoose models](./server/models) define users, chat rooms, messages, reports and verification codes. Arthur hashes email codes with bcrypt and stores them with a five-minute expiry in Redis or MongoDB. [Rate limits](./server/middlewares/rateLimiter.js) cover code requests, verification attempts and AI prompts.
+
+</details>
 
 ## Run locally
 
-Use **Node.js 22** with npm and a running **MongoDB** instance. Guest chat works without Redis, email credentials, or a Gemini key.
+Start with **Node.js 22**, **npm** and a running **MongoDB** instance. You can use guest accounts, messaging and basic history search without any external API keys.
 
 ```bash
 git clone https://github.com/incredible7777/Arthur-The-Chat-App.git
 cd Arthur-The-Chat-App
 ```
 
-### 1. Configure both apps
+### 1. Configure the server
 
-Create **`server/.env`**. Replace each secret with a different value generated by running `node -p "require('crypto').randomBytes(32).toString('hex')"`.
+Create `server/.env`. Generate two different secrets by running `node -p "require('node:crypto').randomBytes(32).toString('hex')"` twice. Replace the placeholders below and set `ADMIN_EMAIL` to an address you control.
 
 ```dotenv
 PORT=8080
-MONGO_URI=mongodb://127.0.0.1:27017
+MONGO_URI=mongodb://127.0.0.1:27017/Arthur
 MONGO_DB_NAME=Arthur
-JWT_SECRET=replace_with_a_random_value
-ADMIN_SECRET=replace_with_another_random_value
+JWT_SECRET=replace_with_first_random_value
+ADMIN_SECRET=replace_with_second_random_value
+ADMIN_EMAIL=owner@example.invalid
 ```
 
-Create **`frontend/.env.local`** before starting React. Without these settings, the client connects to the hosted backend.
+### 2. Point the frontend at your server
+
+Create `frontend/.env.local` **before starting React**. The API URL ends in `/api`. The socket URL uses the server origin. If you omit these variables, the frontend defaults to the hosted backend.
 
 ```dotenv
 REACT_APP_API_URL=http://localhost:8080/api
 REACT_APP_SOCKET_URL=http://localhost:8080
 ```
 
-### 2. Start two terminals
+### 3. Start both apps
 
-Run each block from the repository root.
+Open two terminals at the repository root.
 
-**Terminal 1 · Express and Socket.IO**
+**Terminal 1 · API, sockets and optional worker**
 
 ```bash
 cd server
@@ -68,7 +188,9 @@ npm install
 npm run dev
 ```
 
-**Terminal 2 · React and Tailwind CSS**
+Use `npm install` here because the [server manifest](./server/package.json) declares BullMQ and the checked-in lockfile currently omits it. The server imports BullMQ even when Redis is disabled.
+
+**Terminal 2 · React**
 
 ```bash
 cd frontend
@@ -76,58 +198,48 @@ npm ci --legacy-peer-deps
 npm start
 ```
 
-> [!TIP]
-> Open [Arthur](http://localhost:3000) in a regular window and a private window. Choose **Continue as guest** in both. Search for the other guest's username, send a friend request, and accept it under **Requests**. Send a message to see both windows update.
+Check the [API root](http://localhost:8080/) and open [Arthur locally](http://localhost:3000/). Follow the [two-window walkthrough](#try-arthur) to verify that a message arrives without refreshing.
+
+## Optional services
+
+Add only the settings you need to `server/.env`, then restart the server.
+
+| Enable | Server variables | Setup notes |
+| --- | --- | --- |
+| Scheduling, guest cleanup and shared state | `REDIS_URL` | Use a Redis connection string such as `redis://127.0.0.1:6379` or a hosted `rediss://` URL. The server starts the worker automatically. |
+| Generated replies, summaries and history answers | `GEMINI_API_KEY` | Optionally set `GEMINI_API_KEY_BACKUP` for text generation. Custom vector indexes use the primary key for embeddings. |
+| Semantic search | `UPSTASH_VECTOR_REST_URL`, `UPSTASH_VECTOR_REST_TOKEN` | Use an Upstash Vector index. Set `UPSTASH_VECTOR_NAMESPACE` to isolate a deployment. These REST credentials are separate from `REDIS_URL`. |
+| Passwordless email login | `BREVO_API_KEY`, `RESEND_API_KEY` or `SMTP_USER` with `SMTP_PASS` | The [mail service](./server/services/mailservice.js) chooses the first configured option in that order. Configure a verified sender for Brevo or Resend, or use Gmail SMTP. |
+| Admin dashboard | `ADMIN_EMAIL`, `ADMIN_SECRET` | The email identifies the admin account during OTP sign-in. The dashboard also has a separate passkey prompt. |
+
+> [!NOTE]
+> Without Redis, presence and rate limits run in memory on one server. Scheduled delivery is unavailable and guest records can persist beyond 24 hours. With Upstash Vector configured, indexing can still run in the Node.js process.
 
 <details>
-<summary><strong>Optional services and environment variables</strong></summary>
+<summary><strong>Troubleshooting</strong></summary>
 
-Add these settings to `server/.env` and restart the server.
-
-| Feature | Configuration |
+| Symptom | What to check |
 | --- | --- |
-| Scheduled delivery and guest cleanup | Set `REDIS_URL` to a Redis connection URL such as `redis://127.0.0.1:6379`. The server starts the BullMQ worker and schedules guest cleanup after 24 hours. Without the worker, guest records persist. |
-| Arthur AI | Set `GEMINI_API_KEY` for generated replies and summaries. For summaries, Arthur sends up to 15 recent messages to Gemini. Friend commands work without a key. |
-| Email codes | Set `BREVO_API_KEY`, `RESEND_API_KEY`, or both `SMTP_USER` and `SMTP_PASS` for Gmail. The [mail service](./server/services/mailservice.js) uses the first configured provider in that order. Verify the sender address for your provider. |
-| Admin access | Set `ADMIN_EMAIL` to the address that should receive admin access after email verification. |
+| Local changes have no effect | Confirm both `REACT_APP_` URLs in `frontend/.env.local` and restart React. Check that the API root responds and the server connected to MongoDB. |
+| Scheduling returns HTTP 503 | Check `REDIS_URL` and look for the BullMQ worker startup message. Keep the server running until the job is due. |
+| A history question returns message excerpts | Check the Gemini key and quota. For semantic matches, confirm the Upstash connection and open the room to start indexing older messages. |
+| An attachment is rejected | The document picker limits files to **10 MB**. The **50 MB** Express limit applies to the entire encoded request body. Base64 encoding increases payload size. |
 
 </details>
 
-## Time Capsules
-
-Choose the clock in the message composer to schedule a message up to **30 days** ahead. With Redis connected, try **In 15 seconds** and close the sender's tab. The server handles delivery.
-
-```mermaid
-sequenceDiagram
-    participant S as Sender
-    participant A as Arthur API
-    participant DB as MongoDB
-    participant Q as BullMQ + Redis
-    participant R as Recipient
-    S->>A: Schedule a message
-    A->>DB: Save as pending
-    A->>Q: Queue the message ID
-    A-->>S: Show in scheduled messages
-    Note over DB,Q: At the scheduled time
-    Q->>DB: Mark the message delivered
-    Q-->>R: Send via Socket.IO
-    Q-->>S: Update the sender's chat
-```
-
-Follow the implementation from the [message controller](./server/controllers/chatmssg.js) to the [queue worker](./server/queues/arthurQueue.js) and the [Socket.IO server](./server/index.js).
-
 ## Deployment
 
-| Service | Root | Build | Start or output |
+| Service | Root directory | Install | Build or start |
 | --- | --- | --- | --- |
-| Render · API | `server` | `npm install` | `npm start` |
-| Vercel · Web | `frontend` | `npm run build` | `build/` |
+| Render · Node.js | `server` | `npm install` | `npm start` |
+| Vercel · React | `frontend` | `npm ci --legacy-peer-deps` | `npm run build` with output in `build/` |
 
-- **Render** — Set the server variables above with a hosted MongoDB URI. Check the API at the service's root URL.
-- **Vercel** — Use `npm ci --legacy-peer-deps` to install dependencies. Set `REACT_APP_SOCKET_URL` to the server origin and `REACT_APP_API_URL` to the same origin with `/api` appended. The [Vercel rewrite](./frontend/vercel.json) handles direct visits to `/admin`.
+Configure a hosted MongoDB connection and the required server variables on Render. Keep a worker running for timely delivery. On Vercel, set `REACT_APP_SOCKET_URL` to the public server origin and `REACT_APP_API_URL` to that origin plus `/api`, then rebuild. The [SPA rewrite](./frontend/vercel.json) supports direct visits to `/admin`.
 
 > [!IMPORTANT]
-> Before going public, ensure admin access uses only your own credentials and that verification codes stay out of server logs. Keep secrets in the server environment.
+> Before accepting real user data, enforce server-side admin and room membership checks, remove hardcoded credential fallbacks and OTP logging, and restrict allowed origins. Keep private keys out of the React build.
+>
+> Enabling Gemini or Upstash Vector can send message text and metadata to those providers. Explain that data flow to users before enabling these integrations for their chats.
 
 ---
 
