@@ -1,14 +1,14 @@
 <div align="center">
   <img src="./frontend/public/arthur-logo.png" width="88" height="88" alt="Arthur logo" />
   <h1>Arthur</h1>
-  <p><strong>Real-time, one-to-one chat with AI search and scheduled delivery.</strong></p>
-  <p>Find a decision buried in an old chat, catch up in a few bullets, or schedule a birthday message for midnight.</p>
+  <p><strong>One-to-one chat with a memory.</strong></p>
+  <p>Talk in real time, ask Arthur AI what you agreed on, and schedule a follow-up with a Time Capsule.</p>
   <p>
     <a href="https://arthur-the-chat-app.vercel.app/"><strong>Open Arthur ↗</strong></a> &nbsp;·&nbsp;
-    <a href="#run-locally">Run locally</a> &nbsp;·&nbsp;
-    <a href="#chat-memory">Chat memory</a> &nbsp;·&nbsp;
-    <a href="#time-capsules">Time Capsules</a> &nbsp;·&nbsp;
-    <a href="#architecture">Architecture</a>
+    <a href="#why-arthur-stands-out">Why Arthur</a> &nbsp;·&nbsp;
+    <a href="#features">Features</a> &nbsp;·&nbsp;
+    <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+    <a href="#run-locally">Run locally</a>
   </p>
   <p>
     <img src="https://img.shields.io/badge/React_18-24242B?style=flat-square&amp;logo=react&amp;logoColor=61DAFB" alt="React 18" />
@@ -20,29 +20,53 @@
   </p>
 </div>
 
-## Try Arthur
+## Why Arthur stands out
+
+Arthur is at its best when two people plan something over several days. The meeting time changes, someone shares a revised document, and a reminder needs to go out tomorrow. You can handle all three in the same conversation.
+
+- **Find the decision, even when plans change.** Search for `library` and you might find both 4 PM and 5 PM. Ask Arthur AI what time you agreed on. [Chat memory](#chat-memory) puts relevant messages in order with names and timestamps so Gemini can tell the original suggestion from the correction.
+- **Find a file without remembering its name.** Ask *When did I last send a file?* or *Maine aakhri file kab bheji?* Arthur uses the sender, attachment type and time to look up your most recent file, even if your friend sent another one later.
+- **Follow up while you're offline.** Attach the revised document, choose **Tomorrow 9 AM**, and select **Schedule message**. You can close the tab once the [Time Capsule](#time-capsules) appears in your scheduled list. It stays out of chat history and AI search until delivery, and you can cancel it while it's pending.
+
+**You can still check the conversation if Gemini is unavailable.** Arthur can show the messages it found, and you can search filenames, jump to pinned replies and manage friends without a model call.
+
+### Try Arthur
 
 Open [Arthur](https://arthur-the-chat-app.vercel.app/) in a regular window and a private window. Choose **Continue as guest** in both to try the app with two independent accounts.
 
 1. **Connect the guests.** Find each username at the bottom of the sidebar. Select **Add friend**, search for the other guest, and send a request. Accept it under **Requests** in the other window.
 2. **Make a plan.** Send “Let's meet at the library at 4 PM.” Reply from the other window with “Let's meet at the library at 5 PM instead.” Pin the reply and watch the first window update.
-3. **Check the decision.** Open **Arthur AI** and ask “What time did we agree to meet at the library?” Compare the retrieved messages or Gemini's answer with the pinned reply.
+3. **Check the decision.** Open **Arthur AI** and ask “What time did we agree to meet at the library?” With Gemini enabled, look for **5 PM**. Without a key, check that the excerpts include both suggestions.
 4. **Send a Time Capsule.** With Redis enabled, type a reminder, select the clock, choose **In 15 seconds**, and click **Schedule message**. Close the sender's tab and watch for delivery in the other window.
 
 ## Features
 
 | Area | What you can do |
 | --- | --- |
-| [Accounts and friends](./frontend/src/components/accounts) | Sign in with a six-digit email code, change your name or avatar, search by username or email, and manage friend requests. |
-| [Live chat](./frontend/src/components/chat/chatdashboard.jsx) | See online status, typing indicators, unread counts and read receipts. Stay online across multiple tabs. |
-| [Messages and media](./frontend/src/components/chat/chatarea.jsx) | Swipe to reply, react, pin, jump to a pinned message or unsend. Preview photos, share documents and search loaded messages by text or filename. |
-| [Arthur AI](#chat-memory) | Ask about past conversations, locate shared files, summarize recent messages, draft replies and manage friends. |
-| [Time Capsules](#time-capsules) | Schedule text, images or documents up to **30 days** ahead. View and cancel pending messages from the chat. |
-| [Moderation](./frontend/src/components/admin/AdminDashboard.jsx) | Report a user from chat. Review reports, usage counts, accounts, bans and friendships in the admin dashboard at `/admin`. |
+| [Passwordless sign-in](./frontend/src/components/accounts/otpverify.jsx) | Type or paste a six-digit email code to verify automatically. Request another after 60 seconds, or join as a guest without email. A valid session survives a refresh. |
+| [Profiles](./frontend/src/components/chat/ProfileModal.jsx) | Change your display name, choose from six avatars or upload a photo up to **5 MB**. Open a friend's profile from the chat header. |
+| [Friends](./frontend/src/components/chat/sidebar.jsx) | Find people by username or email, send, accept or reject requests, search your contacts and remove friends. Requests and friendship changes appear in real time. |
+| [Live chat](./frontend/src/components/chat/chatdashboard.jsx) | See who's online or typing in the sidebar and open chat. Track unread counts by friend and see when a message goes from sent to seen. Closing one of several tabs keeps you online. |
+| [Replies and reactions](./frontend/src/components/chat/chatarea.jsx) | Swipe to quote a message or long-press for actions on mobile. Choose from five emoji reactions, change or remove your reaction, or unsend your own message. |
+| [Finding messages](./frontend/src/components/chat/chatarea.jsx) | Search loaded messages by text or filename, scan date dividers, pin multiple messages and jump to the highlighted original from a pin or quoted reply. |
+| [Photos and files](./frontend/src/components/chat/chatarea.jsx) | Preview photos or check a file's name and size before sending. Open images full-screen and download shared documents. The document picker accepts files up to **10 MB**. |
+| [Arthur AI](./frontend/src/components/chat/AiChatWidget.jsx) | Ask about past conversations, draft replies, summarize a chat or manage friends. Use **Friends**, **Summarize** and **Help** shortcuts, or clear the assistant panel without changing the conversation. |
+| [Time Capsules](#time-capsules) | Schedule text, photos or files up to **30 days** ahead. Choose a preset or a custom local time. Review upcoming messages in delivery order and cancel any still pending. |
+| [Reporting](./frontend/src/components/chat/ReportModal.jsx) | Report spam, harassment, inappropriate content, impersonation or another concern from the chat. Add optional details for the reviewer. |
+| [Administration](./frontend/src/components/admin/AdminDashboard.jsx) | Review reports and usage counts, search and filter accounts, ban or restore users, delete accounts and manage friendships at `/admin`. |
+
+<details>
+<summary><strong>What happens when a guest session ends or an account is banned?</strong></summary>
+
+- **Guest expiry.** With the queue running, joining as a guest schedules cleanup for 24 hours later. Connected guests see an expiry notice and are signed out. The worker removes the guest account, its sent messages, friend links and associated search entries. Both participants should sign in by email to keep a conversation beyond the guest window.
+- **Account bans.** A ban disconnects active sessions and records when the ban began. An admin can review the account and restore access without rebuilding the user's friend list. Account deletion is a separate action.
+- **Admin review.** The dashboard shows user, online, message and pending report counts. Admins can filter active, banned and guest accounts, act on a report directly, and add or remove a friendship between two users.
+
+</details>
 
 ## Chat memory
 
-A question about **the last file** needs a timestamp. A question about **a change of plans** needs the surrounding conversation. [Arthur AI](./server/services/aiService.js) chooses how to search based on the question.
+The search bar filters messages already loaded in the browser. [Arthur AI](./server/services/aiService.js) can look further back in your conversations, including messages outside the recent chat window.
 
 | Try in an open chat | How Arthur handles it |
 | --- | --- |
@@ -53,7 +77,7 @@ A question about **the last file** needs a timestamp. A question about **a chang
 
 ### How retrieval works
 
-Arthur uses **retrieval-augmented generation (RAG)** to answer history questions. The [chat widget](./frontend/src/components/chat/AiChatWidget.jsx) sends the prompt, active conversation, browser time zone and up to 20 recent messages to the API. The server can search further back than this window.
+Arthur uses **retrieval-augmented generation (RAG)** to answer history questions. The [chat widget](./frontend/src/components/chat/AiChatWidget.jsx) sends the prompt, active chat and room IDs, browser time zone and up to 20 recent messages to the API. It leaves out file and image data.
 
 1. **Choose the search scope.** The server loads rooms the signed-in user belongs to. It can narrow the search by friend, active chat, sender, attachment type and time window. It also recognizes Hinglish cues such as `maine`, `usne` and `aakhri`.
 2. **Find relevant messages.** Recency queries go straight to MongoDB. On a hybrid index, Upstash combines semantic and keyword rankings using reciprocal rank fusion. Attachment searches also check MongoDB.
@@ -63,7 +87,7 @@ Arthur uses **retrieval-augmented generation (RAG)** to answer history questions
 <details>
 <summary><strong>What gets indexed?</strong></summary>
 
-The [vector service](./server/services/vectorService.js) skips deleted messages, pending Time Capsules and short fillers such as “ok”. To give a reply like “Make it 5 instead” context, it includes the quoted text or up to two preceding messages.
+The [vector service](./server/services/vectorService.js) skips deleted messages, pending Time Capsules and short fillers such as “ok”. It includes the quoted text or up to two preceding messages so a reply like “Make it 5 instead” keeps its context.
 
 - New messages can be indexed in the background. Opening an unsynced room triggers a backfill in batches of **40**. Unsending a message requests its removal from the index.
 - Arthur searches attachment names and metadata. It does not read the contents of uploaded documents.
@@ -120,13 +144,12 @@ flowchart TB
 
 - **Save before broadcasting.** The [chat dashboard](./frontend/src/components/chat/chatdashboard.jsx) posts to `/api/message/send`. Once MongoDB returns a saved message, the client emits `sendMessage` with its ID. The open chat uses that ID to ignore duplicate `getMessage` events.
 - **Track each tab.** The [Socket.IO server](./server/index.js) keeps a set of socket IDs per user. Closing one tab removes one ID. Friends see the user go offline when the last socket disconnects. Redis Pub/Sub routes events across server instances.
+- **Handle short disconnects.** The server requests a two-minute Socket.IO recovery window where the adapter supports it. If someone closes a tab while typing, the server clears that tab's typing indicators and notifies the other person.
 - **Cache recent messages.** The [Redis service](./server/services/redisService.js) caches up to 50 messages per room for one hour, skips large media payloads and tracks unread counts by sender. MongoDB holds the conversation history.
 
 ### Background work
 
 One [BullMQ queue](./server/queues/arthurQueue.js), `arthur-jobs`, handles scheduled delivery, guest cleanup, message indexing, removal from the index and room backfills. Failed jobs get up to **three attempts** with exponential backoff starting at five seconds.
-
-When a guest joins with the queue running, Arthur schedules cleanup **24 hours** later. The worker removes the guest account, its sent messages, friend links and associated search entries. Use an email account for conversations you want to keep.
 
 <details>
 <summary><strong>API and source guide</strong></summary>

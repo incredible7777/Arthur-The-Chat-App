@@ -6,6 +6,7 @@ import { isVectorReady } from "../config/upstashVector.js";
 import { hybridSearchVector, backfillRoomInVector } from "./vectorService.js";
 import ChatRoom from "../models/chatroom.js";
 import ChatMessage from "../models/chatmssg.js";
+import User from "../models/user.js";
 
 /**
  * Helper to call Gemini API directly for JSON/text generation with multi-tier fallback.
@@ -257,7 +258,11 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
     messageType = "image";
   }
 
+  const isStatusQuery =
+    /\b(seen|read|unread|online|offline|last seen|status|dekha|padha)\b/i.test(cleanPrompt);
+
   const isLatestQuery =
+    isStatusQuery ||
     /\b(last|latest|recent|newest|aakhri)\b/i.test(cleanPrompt) ||
     /\b\d{1,2}:\d{2}\b/.test(cleanPrompt) ||
     /\bat\s+\d{1,2}\s*(am|pm)\b/i.test(cleanPrompt);
@@ -273,6 +278,7 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
     Boolean(matchedFriend) ||
     mentionsPronounWithActiveChat ||
     isLatestQuery ||
+    isStatusQuery ||
     messageType !== "any" ||
     Boolean(daysBack) ||
     /\b(chat|message|messages|msg|mssg|remember|told|said|asked|shared)\b/i.test(cleanPrompt);
@@ -286,8 +292,9 @@ const buildHeuristicPlan = (prompt, cleanPrompt, friends = [], activeChatId = nu
   return {
     needsChatHistory,
     isLatestQuery,
+    isStatusQuery,
     friendName: matchedFriend?.username || null,
-    senderRole,
+    senderRole: isStatusQuery ? "any" : senderRole,
     searchQuery: prompt,
     keywords: isLatestQuery ? [] : Array.from(new Set(rawKeywords)).slice(0, 8),
     messageType,
@@ -426,7 +433,7 @@ const searchMongoMessagesFallback = async ({
   }
 
   const docs = await ChatMessage.find(filter)
-    .select("chatRoomId sender message fileName messageType createdAt")
+    .select("chatRoomId sender message fileName messageType createdAt isRead readAt")
     .populate("sender", "username")
     .sort({ createdAt: -1 })
     .limit(limit)
@@ -444,6 +451,8 @@ const searchMongoMessagesFallback = async ({
       : "[Photo attachment]",
     fileName: m.fileName || null,
     messageType: m.messageType || "text",
+    isRead: Boolean(m.isRead),
+    readAt: m.readAt ? new Date(m.readAt).getTime() : null,
     createdAt: m.createdAt ? new Date(m.createdAt).getTime() : Date.now(),
   }));
 };
@@ -548,7 +557,8 @@ const tryChatMemoryRag = async ({
     .slice(0, 16);
   const ragCacheKey = REDIS_KEYS.aiMemory(currentUserId, cacheSignature);
 
-  if (isRedisReady()) {
+  // Skip Redis cache for live read-receipt / online-status queries so status is always fresh
+  if (isRedisReady() && !plan.isStatusQuery) {
     try {
       const cached = await redis.get(ragCacheKey);
       if (cached) {
@@ -642,7 +652,31 @@ const tryChatMemoryRag = async ({
     };
   }
 
-  // Format retrieved messages with clear sender labels ("You" vs Friend) and exact local dates
+  // Fetch live friend presence if user is asking about seen / online / last seen status
+  let friendStatusLine = "";
+  if (plan.isStatusQuery && targetFriend?._id) {
+    const liveFriend = await User.findById(targetFriend._id)
+      .select("username isOnline lastSeen")
+      .lean()
+      .catch(() => null);
+    if (liveFriend) {
+      const lastSeenStr = liveFriend.lastSeen
+        ? new Date(liveFriend.lastSeen).toLocaleString("en-IN", {
+            timeZone: safeTimeZone,
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : "Unknown";
+      friendStatusLine = `\nLive account status of ${liveFriend.username}: ${
+        liveFriend.isOnline ? "Currently Online" : `Offline (last seen: ${lastSeenStr})`
+      }`;
+    }
+  }
+
+  // Format retrieved messages with clear sender labels, exact local dates, and live read receipts
   const formattedEvidence = evidence
     .map((m) => {
       const isMe = String(m.senderId) === currentUserId;
@@ -657,7 +691,24 @@ const tryChatMemoryRag = async ({
             minute: "2-digit",
           })
         : "Unknown date";
-      return `[${when}] ${who}: ${m.message}`;
+      let statusTag = "";
+      if (typeof m.isRead === "boolean") {
+        if (m.isRead) {
+          const readTime = m.readAt
+            ? ` at ${new Date(Number(m.readAt)).toLocaleString("en-IN", {
+                timeZone: safeTimeZone,
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`
+            : "";
+          statusTag = ` [Status: Seen${readTime}]`;
+        } else {
+          statusTag = ` [Status: Not seen yet]`;
+        }
+      }
+      return `[${when}] ${who}: ${m.message}${statusTag}`;
     })
     .join("\n");
 
@@ -669,15 +720,16 @@ const tryChatMemoryRag = async ({
   });
 
   const groundedPrompt = `Today's date: ${todayStr}
-Logged-in user: ${user.username}
+Logged-in user: ${user.username}${friendStatusLine}
 User's question: "${prompt}"
 
 Retrieved chat messages (chronological):
 ${formattedEvidence}
 
 Instructions:
-- Answer the user's question strictly using ONLY the retrieved chat messages above.
+- Answer the user's question strictly using ONLY the retrieved chat messages and status above.
 - Include exact dates/times when answering "when" or "did he/she/I" questions.
+- If the user asks whether a message was seen/read, check the [Status: Seen ...] or [Status: Not seen yet] tag on the messages sent by "You (${user.username})".
 - Clearly distinguish between what "You (${user.username})" sent vs what the friend sent.
 - If the retrieved messages do NOT contain the answer, clearly say you couldn't find a record of it in the chat. Never guess or invent dates.`;
 
@@ -720,6 +772,7 @@ Instructions:
   const hasApiKey = Boolean(process.env.GEMINI_API_KEY?.replace(/["'\r\n]/g, "").trim());
   if (
     isRedisReady() &&
+    !plan.isStatusQuery &&
     hasApiKey &&
     aiResponse?.reply &&
     !aiResponse.reply.startsWith("⚠️")
