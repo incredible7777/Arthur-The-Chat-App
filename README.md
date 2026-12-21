@@ -50,7 +50,7 @@ Open [Arthur](https://arthur-the-chat-app.vercel.app/) in a regular window and a
 | [Replies and reactions](./frontend/src/components/chat/chatarea.jsx) | Swipe to quote a message or long-press for actions on mobile. Choose from five emoji reactions, change or remove your reaction, or unsend your own message. |
 | [Finding messages](./frontend/src/components/chat/chatarea.jsx) | Search loaded messages by text or filename, scan date dividers, pin multiple messages and jump to the highlighted original from a pin or quoted reply. |
 | [Photos and files](./frontend/src/components/chat/chatarea.jsx) | Preview photos or check a file's name and size before sending. Open images full-screen and download shared documents. The document picker accepts files up to **10 MB**. |
-| [Arthur AI](./frontend/src/components/chat/AiChatWidget.jsx) | Ask about past conversations, draft replies, summarize a chat or manage friends. Use **Friends**, **Summarize** and **Help** shortcuts, or clear the assistant panel without changing the conversation. |
+| [Arthur AI](./frontend/src/components/chat/AiChatWidget.jsx) | Ask about past conversations, read receipts or online status, draft replies, summarize a chat or manage friends. Jump directly to cited messages via **Supporting messages** links, use **Friends**, **Summarize** and **Help** shortcuts, or clear the assistant panel. |
 | [Time Capsules](#time-capsules) | Schedule text, photos or files up to **30 days** ahead. Choose a preset or a custom local time. Review upcoming messages in delivery order and cancel any still pending. |
 | [Reporting](./frontend/src/components/chat/ReportModal.jsx) | Report spam, harassment, inappropriate content, impersonation or another concern from the chat. Add optional details for the reviewer. |
 | [Administration](./frontend/src/components/admin/AdminDashboard.jsx) | Review reports and usage counts, search and filter accounts, ban or restore users, delete accounts and manage friendships at `/admin`. |
@@ -81,13 +81,13 @@ Arthur uses **retrieval-augmented generation (RAG)** to answer history questions
 
 1. **Choose the search scope.** The server loads rooms the signed-in user belongs to. It can narrow the search by friend, active chat, sender, attachment type and time window. It also recognizes Hinglish cues such as `maine`, `usne` and `aakhri`.
 2. **Find relevant messages.** Recency queries go straight to MongoDB. On a hybrid index, Upstash combines semantic and keyword rankings using reciprocal rank fusion. Attachment searches also check MongoDB.
-3. **Reconstruct the conversation.** Arthur removes duplicate message IDs, puts the results in chronological order and labels each message with its sender and local time. If a search in one room finds nothing, it checks the ten most recent messages for context.
-4. **Answer from the evidence.** Arthur asks Gemini to use only the retrieved messages. Without a Gemini key, it can show matching snippets. Redis caches history answers for **5 minutes** and summaries for **10 minutes**. Both cache keys include the latest message ID.
+3. **Reconstruct the conversation.** Arthur expands top hits with surrounding messages and quoted replies, removes duplicate message IDs, puts the results in chronological order and labels each message with its sender, local time and live read status when checking seen/online state. If a search in one room finds nothing, it checks the ten most recent messages for context.
+4. **Answer from the evidence.** Arthur asks Gemini to use only the retrieved messages and returns clickable **Supporting messages** links to jump to the original messages in chat. Without a Gemini key, it can show matching snippets. Redis caches history answers for **5 minutes** and summaries for **10 minutes** (skipping cache for live seen/online status queries). Both cache keys include the latest message ID.
 
 <details>
 <summary><strong>What gets indexed?</strong></summary>
 
-The [vector service](./server/services/vectorService.js) skips deleted messages, pending Time Capsules and short fillers such as “ok”. It includes the quoted text or up to two preceding messages so a reply like “Make it 5 instead” keeps its context.
+The [vector service](./server/services/vectorService.js) skips deleted messages, pending Time Capsules and standalone greetings such as “hi” or “gm”, while indexing short replies and corrections (“Yes”, “No”, “Ok”, “5 PM?”) when they follow context. It includes the quoted text or up to two preceding messages so a reply like “Make it 5 instead” keeps its context.
 
 - New messages can be indexed in the background. Opening an unsynced room triggers a backfill in batches of **40**. Unsending a message requests its removal from the index.
 - Arthur searches attachment names and metadata. It does not read the contents of uploaded documents.
@@ -145,7 +145,7 @@ flowchart TB
 - **Save before broadcasting.** The [chat dashboard](./frontend/src/components/chat/chatdashboard.jsx) posts to `/api/message/send`. Once MongoDB returns a saved message, the client emits `sendMessage` with its ID. The open chat uses that ID to ignore duplicate `getMessage` events.
 - **Track each tab.** The [Socket.IO server](./server/index.js) keeps a set of socket IDs per user. Closing one tab removes one ID. Friends see the user go offline when the last socket disconnects. Redis Pub/Sub routes events across server instances.
 - **Handle short disconnects.** The server requests a two-minute Socket.IO recovery window where the adapter supports it. If someone closes a tab while typing, the server clears that tab's typing indicators and notifies the other person.
-- **Cache recent messages.** The [Redis service](./server/services/redisService.js) caches up to 50 messages per room for one hour, skips large media payloads and tracks unread counts by sender. MongoDB holds the conversation history.
+- **Cache recent messages.** The [Redis service](./server/services/redisService.js) caches the latest **50 messages** per room for one hour, skips large media payloads and tracks unread counts by sender. Both Redis and MongoDB initial room loads return the same 50-message window consistently, with a **Load older messages** (`?before=&limit=50`) cursor to fetch earlier history.
 
 ### Background work
 
@@ -183,8 +183,8 @@ Create `server/.env`. Generate two different secrets by running `node -p "requir
 
 ```dotenv
 PORT=8080
-MONGO_URI=mongodb://127.0.0.1:27017/Arthur
-MONGO_DB_NAME=Arthur
+MONGO_URI=mongodb://127.0.0.1:27017/arthur
+MONGO_DB_NAME=arthur
 JWT_SECRET=replace_with_first_random_value
 ADMIN_SECRET=replace_with_second_random_value
 ADMIN_EMAIL=owner@example.invalid
