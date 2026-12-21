@@ -17,6 +17,9 @@ const ChatDashboard = () => {
   const [activeChat, setActiveChat] = useState(null);
   const [activeRoom, setActiveRoom] = useState(null);
   const [messages, setMessages] = useState([]);
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [targetScrollMsgId, setTargetScrollMsgId] = useState(null);
   const [showAddFriend, setShowAddFriend] = useState(false);
   const [reportModalUser, setReportModalUser] = useState(null);
   const [profileModalData, setProfileModalData] = useState(null); // { targetUser, isSelf }
@@ -257,12 +260,17 @@ const ChatDashboard = () => {
       const roomRes = await API.post("/message/room", { receiverId: friend._id });
       setActiveRoom(roomRes.data);
 
-      // Fetch message history & pending Time-Capsules for this room
+      // Fetch paginated latest 50 messages & pending Time-Capsules for this room
       const [msgsRes, schedRes] = await Promise.all([
-        API.get(`/message/${roomRes.data._id}`),
+        API.get(`/message/${roomRes.data._id}?limit=50`),
         API.get(`/message/scheduled/${roomRes.data._id}`).catch(() => ({ data: [] })),
       ]);
-      setMessages(msgsRes.data);
+      const loadedMsgs = Array.isArray(msgsRes.data)
+        ? msgsRes.data
+        : msgsRes.data?.messages || [];
+      const hasMore = Boolean(!Array.isArray(msgsRes.data) && msgsRes.data?.hasMore);
+      setMessages(loadedMsgs);
+      setHasMoreMessages(hasMore);
       setScheduledMessages(schedRes.data || []);
 
       // Mark unread messages in this room as read
@@ -277,15 +285,101 @@ const ChatDashboard = () => {
           senderId: friend._id,
         });
       }
+
+      return { room: roomRes.data, messages: loadedMsgs, hasMore };
     } catch (err) {
       console.error("Error creating/fetching chat room:", err);
+      return null;
     }
+  };
+
+  // Load older paginated messages before the oldest currently loaded message
+  const handleLoadOlderMessages = async () => {
+    if (!activeRoom?._id || loadingOlder || !hasMoreMessages || messages.length === 0) return;
+
+    const oldestMsg = messages[0];
+    const beforeCursor = oldestMsg?.createdAt;
+    if (!beforeCursor) return;
+
+    try {
+      setLoadingOlder(true);
+      const res = await API.get(
+        `/message/${activeRoom._id}?before=${encodeURIComponent(beforeCursor)}&limit=50`
+      );
+      const olderMsgs = Array.isArray(res.data) ? res.data : res.data?.messages || [];
+      setMessages((prev) => {
+        const seen = new Set(prev.map((m) => String(m._id)));
+        const uniqueOlder = olderMsgs.filter((m) => !seen.has(String(m._id)));
+        return [...uniqueOlder, ...prev];
+      });
+      setHasMoreMessages(Boolean(!Array.isArray(res.data) && res.data?.hasMore));
+    } catch (err) {
+      console.error("Failed to load older messages:", err);
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
+
+  // Jump directly to a supporting message cited by Arthur AI (loads room/older pages if needed)
+  const handleJumpToMessage = async (source) => {
+    if (!source?.messageId) return;
+    const msgIdStr = String(source.messageId);
+
+    let currentRoomId = activeRoom?._id ? String(activeRoom._id) : null;
+    let currentList = messages;
+    let hasMoreCursor = hasMoreMessages;
+
+    // Switch to the target friend's chat if user clicked evidence from another room
+    if (source.chatRoomId && currentRoomId !== String(source.chatRoomId)) {
+      const targetFriend = friends.find(
+        (f) => String(f._id) === String(source.peerId)
+      );
+      if (targetFriend) {
+        const switched = await handleSelectChat(targetFriend);
+        if (switched) {
+          currentRoomId = String(switched.room._id);
+          currentList = switched.messages;
+          hasMoreCursor = switched.hasMore;
+        }
+      }
+    }
+
+    // If the message is older than the latest 50 loaded messages, fetch older pages until found
+    if (
+      currentRoomId === String(source.chatRoomId) &&
+      !currentList.some((m) => String(m._id) === msgIdStr) &&
+      hasMoreCursor
+    ) {
+      for (let page = 0; page < 4 && hasMoreCursor; page++) {
+        const oldest = currentList[0]?.createdAt;
+        if (!oldest) break;
+        try {
+          const res = await API.get(
+            `/message/${source.chatRoomId}?before=${encodeURIComponent(oldest)}&limit=50`
+          );
+          const older = Array.isArray(res.data) ? res.data : res.data?.messages || [];
+          const seen = new Set(currentList.map((m) => String(m._id)));
+          const uniqueOlder = older.filter((m) => !seen.has(String(m._id)));
+          currentList = [...uniqueOlder, ...currentList];
+          hasMoreCursor = Boolean(!Array.isArray(res.data) && res.data?.hasMore);
+          setMessages(currentList);
+          setHasMoreMessages(hasMoreCursor);
+          if (currentList.some((m) => String(m._id) === msgIdStr)) break;
+        } catch {
+          break;
+        }
+      }
+    }
+
+    setTargetScrollMsgId(msgIdStr);
   };
 
   // Back to contact list on mobile
   const handleBackToContacts = () => {
     setActiveChat(null);
     setActiveRoom(null);
+    setMessages([]);
+    setHasMoreMessages(false);
     setScheduledMessages([]);
     setIsTyping(false);
   };
@@ -496,6 +590,11 @@ const ChatDashboard = () => {
           activeRoom={activeRoom}
           messages={messages}
           scheduledMessages={scheduledMessages}
+          hasMoreMessages={hasMoreMessages}
+          loadingOlder={loadingOlder}
+          onLoadOlderMessages={handleLoadOlderMessages}
+          targetScrollMsgId={targetScrollMsgId}
+          onClearTargetScrollMsgId={() => setTargetScrollMsgId(null)}
           isTyping={isTyping}
           onSendMessage={handleSendMessage}
           onScheduleMessage={handleScheduleMessage}
@@ -535,6 +634,7 @@ const ChatDashboard = () => {
         activeChatMessages={messages}
         activeChatId={activeChat?._id || null}
         activeRoomId={activeRoom?._id || null}
+        onJumpToMessage={handleJumpToMessage}
         onRefreshFriends={fetchData}
         isOpen={isAiOpen}
         onToggle={setIsAiOpen}

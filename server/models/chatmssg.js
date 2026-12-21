@@ -101,6 +101,10 @@ const chatMessageSchema = new mongoose.Schema(
   }
 );
 
+// Compound indexes keep pagination, neighbor context lookups, and unread/read queries O(log N)
+chatMessageSchema.index({ chatRoomId: 1, isScheduled: 1, createdAt: -1 });
+chatMessageSchema.index({ chatRoomId: 1, sender: 1, isRead: 1, isScheduled: 1 });
+
 const ChatMessage = mongoose.model("ChatMessage", chatMessageSchema);
 
 export default ChatMessage;

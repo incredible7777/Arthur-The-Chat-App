@@ -94,11 +94,15 @@ export const createMessage = async (req, res) => {
 };
 
 /**
- * Get all messages for a specific chat room
+ * Get paginated messages for a specific chat room (consistent 50-message window across Redis & DB).
+ * Supports `?before=<ISO timestamp>&limit=50` for loading older history.
  */
 export const getMessagesByRoom = async (req, res) => {
   try {
     const { chatRoomId } = req.params;
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+    const before = req.query.before ? new Date(req.query.before) : null;
+    const hasValidBefore = Boolean(before && !Number.isNaN(before.getTime()));
 
     // Lazy auto-sync: If Upstash Vector hasn't indexed this room's old messages yet, backfill in background
     if (isVectorReady()) {
@@ -113,26 +117,50 @@ export const getMessagesByRoom = async (req, res) => {
         .catch(() => {});
     }
 
-    // Feature 6: Serve hot chat history (latest 50 msgs) directly from Redis List if cached
-    const cachedMessages = await getCachedRoomMessages(chatRoomId);
-    if (cachedMessages) {
-      return res.status(200).json(cachedMessages);
+    // Initial load (latest 50 messages): serve from Redis cache if available
+    if (!hasValidBefore && limit === 50) {
+      const cachedMessages = await getCachedRoomMessages(chatRoomId);
+      if (cachedMessages) {
+        const oldestTime = cachedMessages[0]?.createdAt ? new Date(cachedMessages[0].createdAt) : null;
+        const hasMore = oldestTime
+          ? Boolean(
+              await ChatMessage.exists({
+                chatRoomId,
+                isScheduled: { $ne: true },
+                createdAt: { $lt: oldestTime },
+              })
+            )
+          : false;
+        return res.status(200).json({ messages: cachedMessages, hasMore });
+      }
     }
 
-    const messages = await ChatMessage.find({
+    const queryFilter = {
       chatRoomId,
       isScheduled: { $ne: true }, // Keep pending Time-Capsules hidden until unlocked
-    })
+    };
+    if (hasValidBefore) {
+      queryFilter.createdAt = { $lt: before };
+    }
+
+    // Fetch `limit + 1` newest-first so we know accurately whether older messages exist
+    const rawDocs = await ChatMessage.find(queryFilter)
       .populate("sender", "username avatar")
-      .sort({ createdAt: 1 });
+      .sort({ createdAt: -1 })
+      .limit(limit + 1);
+
+    const hasMore = rawDocs.length > limit;
+    const messages = (hasMore ? rawDocs.slice(0, limit) : rawDocs).reverse();
 
     // Cache latest 50 messages in Redis (`arthur:room:msgs:<chatRoomId>`, EX 3600)
-    await setCachedRoomMessages(
-      chatRoomId,
-      messages.map((m) => m.toObject())
-    );
+    if (!hasValidBefore && limit === 50 && messages.length > 0) {
+      await setCachedRoomMessages(
+        chatRoomId,
+        messages.map((m) => m.toObject())
+      );
+    }
 
-    res.status(200).json(messages);
+    res.status(200).json({ messages, hasMore });
   } catch (error) {
     res.status(500).json({ message: "Failed to fetch messages", error: error.message });
   }
@@ -151,6 +179,7 @@ export const markMessagesAsRead = async (req, res) => {
         chatRoomId,
         sender: { $ne: currentUserId },
         isRead: false,
+        isScheduled: { $ne: true }, // Never mark pending future Time-Capsules as read
       },
       {
         $set: { isRead: true, readAt: new Date() },
@@ -204,6 +233,7 @@ export const getUnreadCounts = async (req, res) => {
             sender: { $ne: new mongoose.Types.ObjectId(currentUserId) },
             isRead: false,
             isDeleted: false,
+            isScheduled: { $ne: true }, // Exclude undelivered scheduled Time-Capsules
           },
         },
         {

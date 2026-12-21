@@ -109,12 +109,19 @@ export const initArthurQueue = async ({ emitToUser }) => {
             return { skipped: "already-delivered-or-deleted" };
           }
 
-          // Unlock the Time-Capsule and stamp actual delivery time
-          msg.isScheduled = false;
-          msg.deliveredAt = new Date();
-          await msg.save();
+          // Unlock the Time-Capsule and stamp actual delivery time (also updates createdAt so
+          // chronological history, pagination, and AI timestamps align with delivery time)
+          const deliveredNow = new Date();
+          const updatedMsg = await ChatMessage.findOneAndUpdate(
+            { _id: msg._id, isScheduled: true, isDeleted: { $ne: true } },
+            { $set: { isScheduled: false, deliveredAt: deliveredNow, createdAt: deliveredNow } },
+            { new: true, timestamps: false }
+          );
+          if (!updatedMsg) {
+            return { skipped: "already-delivered-or-deleted" };
+          }
 
-          const populatedMsg = await ChatMessage.findById(msg._id).populate(
+          const populatedMsg = await ChatMessage.findById(updatedMsg._id).populate(
             "sender",
             "username avatar"
           );

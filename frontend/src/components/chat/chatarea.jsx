@@ -54,6 +54,11 @@ const ChatArea = ({
   activeRoom,
   messages,
   scheduledMessages = [],
+  hasMoreMessages = false,
+  loadingOlder = false,
+  onLoadOlderMessages,
+  targetScrollMsgId = null,
+  onClearTargetScrollMsgId,
   isTyping,
   onSendMessage,
   onScheduleMessage,
@@ -85,6 +90,10 @@ const ChatArea = ({
   const [scheduleError, setScheduleError] = useState("");
   const [highlightedMsgId, setHighlightedMsgId] = useState(null);
   const [activeMobileActionMsgId, setActiveMobileActionMsgId] = useState(null);
+  const messagesContainerRef = useRef(null);
+  const prevRoomIdRef = useRef(null);
+  const prevLastMsgIdRef = useRef(null);
+  const prevScrollHeightRef = useRef(null);
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const docInputRef = useRef(null);
@@ -95,10 +104,25 @@ const ChatArea = ({
   const touchStartYRef = useRef(0);
   const longPressTimerRef = useRef(null);
 
-  // Auto-scroll to bottom on new messages
+  // Smart scroll: scroll to bottom on new messages/room switch,
+  // but preserve reading offset when prepending older paginated messages
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isTyping]);
+    const container = messagesContainerRef.current;
+    const roomId = activeRoom?._id || null;
+    const lastMsg = messages[messages.length - 1];
+    const lastMsgId = lastMsg?._id || lastMsg?.createdAt || null;
+
+    if (prevScrollHeightRef.current !== null && container && prevRoomIdRef.current === roomId) {
+      const addedHeight = container.scrollHeight - prevScrollHeightRef.current;
+      container.scrollTop += addedHeight;
+      prevScrollHeightRef.current = null;
+    } else if (prevRoomIdRef.current !== roomId || prevLastMsgIdRef.current !== lastMsgId || isTyping) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+
+    prevRoomIdRef.current = roomId;
+    prevLastMsgIdRef.current = lastMsgId;
+  }, [messages, isTyping, activeRoom?._id]);
 
   // Reset scheduler popovers when switching chat rooms
   useEffect(() => {
@@ -107,7 +131,7 @@ const ChatArea = ({
     setScheduleError("");
   }, [activeRoom?._id]);
 
-  // Smooth scroll & trace directly to target pinned message
+  // Smooth scroll & trace directly to target pinned or AI-cited message
   const scrollToMessage = (msgId) => {
     const el = document.getElementById(`msg-${msgId}`);
     if (el) {
@@ -115,6 +139,23 @@ const ChatArea = ({
       setHighlightedMsgId(msgId);
       setTimeout(() => setHighlightedMsgId(null), 2500);
     }
+  };
+
+  // Triggered when user clicks an evidence message in Arthur AI
+  useEffect(() => {
+    if (!targetScrollMsgId) return;
+    const el = document.getElementById(`msg-${targetScrollMsgId}`);
+    if (el) {
+      scrollToMessage(targetScrollMsgId);
+      onClearTargetScrollMsgId?.();
+    }
+  }, [targetScrollMsgId, messages, onClearTargetScrollMsgId]);
+
+  const handleLoadOlderClick = () => {
+    if (messagesContainerRef.current) {
+      prevScrollHeightRef.current = messagesContainerRef.current.scrollHeight;
+    }
+    onLoadOlderMessages?.();
   };
 
   // Emit typing indicator socket events
@@ -496,16 +537,30 @@ const ChatArea = ({
       )}
 
       {/* Messages container */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-7 space-y-3">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto px-4 py-6 sm:px-7 space-y-3">
+        {hasMoreMessages && !searchQuery.trim() && (
+          <div className="flex justify-center pb-2">
+            <button
+              type="button"
+              onClick={handleLoadOlderClick}
+              disabled={loadingOlder}
+              className="px-3.5 py-1.5 rounded-full bg-ivory border border-line text-xs font-semibold text-ink hover:bg-surface disabled:opacity-50 cursor-pointer shadow-sm"
+            >
+              {loadingOlder ? "Loading older messages…" : "Load older messages"}
+            </button>
+          </div>
+        )}
         {filteredMessages.length === 0 ? (
           <div className="text-center py-12 text-muted text-xs">
             {searchQuery ? "No messages found matching your search." : "Say hello to start the conversation."}
           </div>
         ) : (
           filteredMessages.map((m, index) => {
-            const date = m.createdAt && new Date(m.createdAt);
+            const effectiveTime = m.deliveredAt || m.createdAt;
+            const date = effectiveTime && new Date(effectiveTime);
             const previous = filteredMessages[index - 1];
-            const newDay = date && (!previous || date.toDateString() !== new Date(previous.createdAt).toDateString());
+            const prevTime = previous ? previous.deliveredAt || previous.createdAt : null;
+            const newDay = date && (!prevTime || date.toDateString() !== new Date(prevTime).toDateString());
             const senderId = typeof m.sender === "object" ? m.sender?._id || m.sender?.id : m.sender;
             const currentUserId = typeof currentUser === "object" ? currentUser?._id || currentUser?.id : currentUser;
             const isMe = String(senderId) === String(currentUserId);
@@ -701,7 +756,7 @@ const ChatArea = ({
                 {/* Message Timestamp & Read Receipt */}
                 <div className="flex items-center gap-1 text-xs text-muted px-1">
                   <span>
-                    {m.createdAt
+                    {effectiveTime
                       ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
                       : "Just now"}
                   </span>

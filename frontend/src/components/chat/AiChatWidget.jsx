@@ -9,6 +9,7 @@ const AiChatWidget = ({
   activeChatMessages = [],
   activeChatId = null,
   activeRoomId = null,
+  onJumpToMessage,
   onRefreshFriends,
   isOpen,
   onToggle,
@@ -93,6 +94,7 @@ const AiChatWidget = ({
         sender: "ai",
         text: res.data.reply || "Sorry, I couldn't process that.",
         friendsData: res.data.friendsData || null,
+        supportingMessages: res.data.supportingMessages || [],
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
 
@@ -238,6 +240,26 @@ const AiChatWidget = ({
                         {f.isOnline ? "Online" : "Offline"}
                       </span>
                     </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Clickable Supporting Evidence (Jump directly to message in chat) */}
+              {m.supportingMessages && m.supportingMessages.length > 0 && (
+                <div className="mt-2.5 pt-2 border-t border-line space-y-1">
+                  <p className="text-[11px] font-semibold text-muted uppercase tracking-wide">
+                    Supporting messages
+                  </p>
+                  {m.supportingMessages.map((src) => (
+                    <button
+                      key={src.messageId}
+                      type="button"
+                      onClick={() => onJumpToMessage?.(src)}
+                      className="w-full text-left px-2.5 py-1.5 rounded-md bg-ivory hover:bg-accent-light border border-line text-xs transition-colors cursor-pointer block"
+                    >
+                      <span className="font-semibold text-accent-dark">{src.senderName}: </span>
+                      <span className="text-ink truncate">{src.message}</span>
+                    </button>
                   ))}
                 </div>
               )}

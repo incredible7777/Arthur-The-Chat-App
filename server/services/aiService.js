@@ -433,7 +433,7 @@ const searchMongoMessagesFallback = async ({
   }
 
   const docs = await ChatMessage.find(filter)
-    .select("chatRoomId sender message fileName messageType createdAt isRead readAt")
+    .select("chatRoomId sender message fileName messageType createdAt isRead readAt replyTo")
     .populate("sender", "username")
     .sort({ createdAt: -1 })
     .limit(limit)
@@ -451,6 +451,87 @@ const searchMongoMessagesFallback = async ({
       : "[Photo attachment]",
     fileName: m.fileName || null,
     messageType: m.messageType || "text",
+    replyTo: m.replyTo || null,
+    isRead: Boolean(m.isRead),
+    readAt: m.readAt ? new Date(m.readAt).getTime() : null,
+    createdAt: m.createdAt ? new Date(m.createdAt).getTime() : Date.now(),
+  }));
+};
+
+/**
+ * Expands top retrieved anchor hits with surrounding conversation context:
+ * - up to 2 messages BEFORE each hit
+ * - up to 3 messages AFTER each hit (captures corrections like "5 PM?" -> "Yes" / "Cancelled")
+ * - any explicit `replyTo.messageId` target
+ */
+const expandHitsWithSurroundingContext = async (anchorHits = [], allowedRoomIds = []) => {
+  if (!anchorHits.length || !allowedRoomIds.length) return [];
+
+  const allowedSet = new Set(allowedRoomIds.map(String));
+  const topAnchors = anchorHits.slice(0, 6);
+
+  const neighborQueries = topAnchors
+    .filter((h) => h?.chatRoomId && h?.createdAt && allowedSet.has(String(h.chatRoomId)))
+    .flatMap((anchor) => {
+      const anchorTime = new Date(Number(anchor.createdAt));
+      const baseFilter = {
+        chatRoomId: anchor.chatRoomId,
+        isDeleted: { $ne: true },
+        isScheduled: { $ne: true },
+      };
+
+      return [
+        // Preceding 2 messages
+        ChatMessage.find({ ...baseFilter, createdAt: { $lte: anchorTime } })
+          .select("chatRoomId sender message fileName messageType createdAt isRead readAt replyTo")
+          .populate("sender", "username")
+          .sort({ createdAt: -1 })
+          .limit(3)
+          .lean(),
+        // Following 3 messages (captures confirmations, revisions, cancellations)
+        ChatMessage.find({ ...baseFilter, createdAt: { $gt: anchorTime } })
+          .select("chatRoomId sender message fileName messageType createdAt isRead readAt replyTo")
+          .populate("sender", "username")
+          .sort({ createdAt: 1 })
+          .limit(3)
+          .lean(),
+      ];
+    });
+
+  // Also fetch any explicitly replied-to messages
+  const replyIds = topAnchors
+    .map((h) => h?.replyTo?.messageId)
+    .filter(Boolean);
+  if (replyIds.length > 0) {
+    neighborQueries.push(
+      ChatMessage.find({
+        _id: { $in: replyIds },
+        chatRoomId: { $in: allowedRoomIds },
+        isDeleted: { $ne: true },
+        isScheduled: { $ne: true },
+      })
+        .select("chatRoomId sender message fileName messageType createdAt isRead readAt replyTo")
+        .populate("sender", "username")
+        .lean()
+    );
+  }
+
+  const results = await Promise.all(neighborQueries);
+  const flatDocs = results.flat();
+
+  return flatDocs.map((m) => ({
+    messageId: String(m._id),
+    chatRoomId: String(m.chatRoomId),
+    senderId: String(m.sender?._id || m.sender),
+    senderName: m.sender?.username || "User",
+    message: m.message?.trim()
+      ? m.message.trim()
+      : m.fileName
+      ? `[Shared file: ${m.fileName}]`
+      : "[Photo attachment]",
+    fileName: m.fileName || null,
+    messageType: m.messageType || "text",
+    replyTo: m.replyTo || null,
     isRead: Boolean(m.isRead),
     readAt: m.readAt ? new Date(m.readAt).getTime() : null,
     createdAt: m.createdAt ? new Date(m.createdAt).getTime() : Date.now(),
@@ -562,6 +643,15 @@ const tryChatMemoryRag = async ({
     try {
       const cached = await redis.get(ragCacheKey);
       if (cached) {
+        if (cached.startsWith("{")) {
+          const parsedCache = JSON.parse(cached);
+          return {
+            reply: parsedCache.reply,
+            supportingMessages: parsedCache.supportingMessages || [],
+            action: "NONE",
+            cached: true,
+          };
+        }
         return { reply: cached, action: "NONE", cached: true };
       }
     } catch (err) {
@@ -619,17 +709,35 @@ const tryChatMemoryRag = async ({
       })
     : [];
 
-  // Merge (preserving Vector RRF rank priority first), deduplicate, then sort chronologically
-  const mergedMap = new Map();
+  // Merge (preserving Vector RRF rank priority first)
+  const anchorMap = new Map();
   for (const hit of [...vectorHits, ...mongoHits]) {
-    if (hit?.messageId && !mergedMap.has(hit.messageId)) {
-      mergedMap.set(hit.messageId, hit);
+    if (hit?.messageId && !anchorMap.has(hit.messageId)) {
+      anchorMap.set(hit.messageId, hit);
+    }
+  }
+
+  const rankedAnchors = Array.from(anchorMap.values()).slice(0, plan.isLatestQuery ? 25 : 12);
+
+  // Expand non-chronological RAG hits with ±2/3 surrounding messages & reply targets
+  // so revisions ("5 PM?" -> "Yes" / "Cancelled") are ALWAYS included!
+  const contextNeighbors =
+    !plan.isLatestQuery && rankedAnchors.length > 0
+      ? await expandHitsWithSurroundingContext(rankedAnchors, chatRoomIds).catch(() => [])
+      : [];
+
+  const mergedMap = new Map();
+  // Prefer MongoDB-enriched neighbor objects (include replyTo, isRead, readAt) over bare vector payload
+  for (const hit of [...rankedAnchors, ...contextNeighbors]) {
+    if (hit?.messageId) {
+      const existing = mergedMap.get(hit.messageId);
+      mergedMap.set(hit.messageId, existing ? { ...existing, ...hit } : hit);
     }
   }
 
   let evidence = Array.from(mergedMap.values())
-    .slice(0, plan.isLatestQuery ? 25 : 18)
-    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+    .slice(plan.isLatestQuery ? -25 : -28);
 
   // If targeted search found nothing, include latest 10 messages of the room as extra context
   if (evidence.length === 0 && targetRooms.length === 1) {
@@ -708,7 +816,10 @@ const tryChatMemoryRag = async ({
           statusTag = ` [Status: Not seen yet]`;
         }
       }
-      return `[${when}] ${who}: ${m.message}${statusTag}`;
+      const replyContext = m.replyTo?.text
+        ? ` (replying to ${m.replyTo.senderName || "message"}: "${m.replyTo.text.slice(0, 80)}")`
+        : "";
+      return `[${when}] ${who}${replyContext}: ${m.message}${statusTag}`;
     })
     .join("\n");
 
@@ -728,10 +839,28 @@ ${formattedEvidence}
 
 Instructions:
 - Answer the user's question strictly using ONLY the retrieved chat messages and status above.
+- Pay careful attention to chronological order, replies, corrections ("instead", "make it", "?"), confirmations ("Yes", "Okay", "Done"), and cancellations ("No", "Cancelled"). Always report the FINAL agreed decision first, and briefly mention if an earlier proposal was changed or cancelled.
 - Include exact dates/times when answering "when" or "did he/she/I" questions.
 - If the user asks whether a message was seen/read, check the [Status: Seen ...] or [Status: Not seen yet] tag on the messages sent by "You (${user.username})".
 - Clearly distinguish between what "You (${user.username})" sent vs what the friend sent.
 - If the retrieved messages do NOT contain the answer, clearly say you couldn't find a record of it in the chat. Never guess or invent dates.`;
+
+  // Build clickable supporting evidence chips (prioritize top anchors/final messages, max 4)
+  const evidenceSourceList = (rankedAnchors.length > 0 ? rankedAnchors.slice(0, 4) : evidence.slice(-4))
+    .map((m) => evidence.find((e) => e.messageId === m.messageId) || m)
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0))
+    .map((m) => {
+      const room = userRooms.find((r) => String(r._id) === String(m.chatRoomId));
+      const peerId = room?.members?.find((id) => String(id) !== currentUserId);
+      return {
+        messageId: m.messageId,
+        chatRoomId: m.chatRoomId,
+        peerId: peerId ? String(peerId) : null,
+        senderName: String(m.senderId) === currentUserId ? "You" : m.senderName || "Friend",
+        message: (m.message || "").slice(0, 90),
+        createdAt: m.createdAt,
+      };
+    });
 
   const aiResponse = await queryGeminiOrFallback({
     prompt: groundedPrompt,
@@ -765,6 +894,7 @@ Instructions:
 
     return {
       reply: `⚠️ **Gemini quota is temporarily busy**, but here are the matching messages from your chat:\n\n${previewLines}`,
+      supportingMessages: evidenceSourceList,
       action: "NONE",
     };
   }
@@ -778,13 +908,24 @@ Instructions:
     !aiResponse.reply.startsWith("⚠️")
   ) {
     try {
-      await redis.set(ragCacheKey, aiResponse.reply, "EX", REDIS_TTLS.AI_MEMORY);
+      await redis.set(
+        ragCacheKey,
+        JSON.stringify({
+          reply: aiResponse.reply,
+          supportingMessages: evidenceSourceList,
+        }),
+        "EX",
+        REDIS_TTLS.AI_MEMORY
+      );
     } catch (err) {
       console.warn("⚠️ Redis AI RAG write error:", err.message);
     }
   }
 
-  return aiResponse;
+  return {
+    ...aiResponse,
+    supportingMessages: evidenceSourceList,
+  };
 };
 
 /**

@@ -19,27 +19,14 @@ import {
  * 5. Sync cleanup on message unsend (`delete`) and 24h guest expiry
  */
 
-const TRIVIAL_FILLERS = new Set([
+const GREETING_FILLERS = new Set([
   "hi",
   "hii",
   "hiii",
   "hey",
   "hello",
-  "ok",
-  "okay",
-  "okk",
-  "k",
-  "kk",
-  "yes",
-  "no",
-  "yeah",
-  "yep",
-  "nope",
   "hmm",
   "hmmm",
-  "haan",
-  "ha",
-  "na",
   "bye",
   "gn",
   "gm",
@@ -48,6 +35,24 @@ const TRIVIAL_FILLERS = new Set([
   "thanks",
   "lol",
   "lmao",
+]);
+
+// Short replies/decisions that can completely change a plan or answer ("Yes", "No", "5 PM?")
+const SHORT_DECISION_REPLIES = new Set([
+  "yes",
+  "no",
+  "ok",
+  "okay",
+  "okk",
+  "yeah",
+  "yep",
+  "nope",
+  "haan",
+  "ha",
+  "na",
+  "sure",
+  "done",
+  "fine",
 ]);
 
 const STOP_WORDS = new Set([
@@ -66,10 +71,10 @@ const SPARSE_VOCAB_SIZE = 1000000;
 const escapeFilterValue = (val) => String(val).replace(/'/g, "''");
 
 /**
- * Skips trivial noise messages ("hi", "ok") so we don't waste vector quota.
- * Always keeps messages with file attachments or meaningful text (>= 4 chars).
+ * Skips standalone greeting noise ("hi", "gm", "lol"), while keeping short replies
+ * and confirmations/corrections ("Yes", "No", "Okay", "5 PM?") when they follow context.
  */
-export const shouldIndexMessage = (msg) => {
+export const shouldIndexMessage = (msg, prevMsgs = []) => {
   if (!msg || msg.isDeleted || msg.isScheduled) return false;
 
   const text = (msg.message || "").trim();
@@ -78,9 +83,21 @@ export const shouldIndexMessage = (msg) => {
   if (!text && !hasFile) return false;
   if (hasFile) return true;
 
-  const cleaned = text.toLowerCase().replace(/[!?.🙏❤️😂👍🔥😮\s]+/g, "");
-  if (cleaned.length < 4) return false;
-  if (TRIVIAL_FILLERS.has(text.toLowerCase().replace(/[!?.]+/g, ""))) return false;
+  const normalized = text.toLowerCase().replace(/[!?.🙏❤️😂👍🔥😮\s]+/g, " ").trim();
+  const bareWord = text.toLowerCase().replace(/[!?.🙏❤️😂👍🔥😮\s]+/g, "");
+
+  if (GREETING_FILLERS.has(bareWord)) return false;
+
+  const hasContext = Boolean(msg.replyTo?.messageId || msg.replyTo?.text) || prevMsgs.length > 0;
+  if (hasContext) {
+    // Keep short decision words ("Yes", "No", "Ok") and short time/number replies ("5 PM?", "4")
+    if (SHORT_DECISION_REPLIES.has(bareWord) || /\d/.test(normalized) || text.includes("?")) {
+      return true;
+    }
+  }
+
+  if (bareWord.length < 4) return false;
+  if (SHORT_DECISION_REPLIES.has(bareWord) && !hasContext) return false;
 
   return true;
 };
@@ -287,7 +304,7 @@ export const indexMessageInVector = async (messageId) => {
     .populate("sender", "username")
     .lean();
 
-  if (!shouldIndexMessage(msg)) return false;
+  if (!msg || msg.isDeleted || msg.isScheduled) return false;
 
   // Fetch up to 2 preceding messages in the room so short replies keep context
   const prevMsgs = await ChatMessage.find({
@@ -301,6 +318,8 @@ export const indexMessageInVector = async (messageId) => {
     .sort({ createdAt: -1 })
     .limit(2)
     .lean();
+
+  if (!shouldIndexMessage(msg, prevMsgs)) return false;
 
   const contextText = buildEmbeddingText(msg, prevMsgs.reverse());
   const count = await upsertBatchToUpstash([{ msg, contextText }]);
@@ -332,8 +351,8 @@ export const backfillRoomInVector = async (chatRoomId) => {
   const itemsToIndex = [];
   for (let i = 0; i < allMsgs.length; i++) {
     const msg = allMsgs[i];
-    if (!shouldIndexMessage(msg)) continue;
     const prevMsgs = allMsgs.slice(Math.max(0, i - 2), i);
+    if (!shouldIndexMessage(msg, prevMsgs)) continue;
     const contextText = buildEmbeddingText(msg, prevMsgs);
     itemsToIndex.push({ msg, contextText });
   }
